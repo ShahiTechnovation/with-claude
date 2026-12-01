@@ -45,8 +45,10 @@ changes nothing: the project editor sends every field each time, and an unchange
 nothing.
 
 A skipped request is not queued. It rides the next rebuild of any kind, at the latest the nightly
-one. Vercel cancels the build in flight when the hook fires again for the same commit, so a burst
-of calls ends in one build. The state is one row in `integration_state` (key `site.rebuild`).
+one. Vercel's documented behaviour is to cancel the build in flight when the hook fires again for
+the same commit, so a burst of calls should end in one build. On 1 Dec 2026 a second hook call 90
+seconds after the first did not cancel it: both builds finished and both were promoted. The state
+is one row in `integration_state` (key `site.rebuild`).
 
 **A member's share.** A member's own change (a save, a publish, an archive, listed or unlisted, a
 claim) names the member, and each member's changes may start 5 of the day's 20
@@ -61,22 +63,36 @@ and a request the cap held back "will show by tomorrow morning". Whether a page 
 read from the build snapshot (`projectOnWebsite` and `builderOnWebsite` in
 `src/server/public/pages.ts`), which the account pages share with the public ones.
 
-**The hook call.** It is given 5 seconds (`HOOK_TIMEOUT_MS`), because a member's publish and a
-moderator's hide wait on it. A call that fails gives back the 30 seconds and the 10 minutes it
-claimed; a takedown that fails gives back only its own 10 minutes, and an earlier takedown's stay.
-The hook's address is a secret and is removed from everything `requestRebuild()` logs or returns.
+**The hook call.** It is given 20 seconds (`HOOK_TIMEOUT_MS`). The hook answers in about 10
+seconds, and a member's publish and a moderator's hide wait that long for it. It starts the build
+even when the caller has stopped listening, so a shorter limit reports a rebuild that started as
+one that did not. Both apps' `maxDuration` is 40 seconds; the header of `src/server/rebuild.ts`
+has what that covers and what it does not. A call that fails gives back the 30 seconds and the 10
+minutes it claimed; a takedown that fails gives back only its own 10 minutes, and an earlier
+takedown's stay. The hook's address is a secret and is removed from everything `requestRebuild()`
+logs or returns.
+
+Measured on 1 Dec 2026, the first day `requestRebuild()` had a real hook to call, on two rebuilds
+started by hand. The nightly cron, run once by hand: about 2 minutes from the hook call to the new
+deployment holding the domain. The same hook called with `curl`: `201` after 9.14 seconds. Both
+were rebuilds of a commit whose smoke check had already passed, and both were promoted without
+waiting for a new smoke run. These are one day's figures. A hook slower than 20 seconds is still
+reported as unreachable, and the function log then has `[rebuild] …: unreachable`.
 
 ## Takedowns
 
 A takedown is no longer bounded at 60 seconds. It disappears from the public pages after **one
-rebuild and its smoke check**: the urgent request starts a build at once, the build reads the
-database (where the record is already hidden) and writes no file for it, and the new deployment
-is promoted when its checks pass. Measure the time from hook to promoted on the first production
-rebuild (see the batch's rollout notes) before relying on a figure.
+rebuild**: the urgent request starts a build at once, the build reads the database (where the
+record is already hidden) and writes no file for it, and the new deployment is promoted. The smoke
+check gates the first build of a commit. On 1 Dec 2026 a rebuild of a commit whose check had
+already passed was promoted when its build finished, without a new smoke run, and held the domain
+about 2 minutes after the hook call ("The hook call" above has the measurement). That is one day's
+observation, on rebuilds started by hand: no takedown was timed.
 
 A failed build blocks every update, takedowns included, until it is fixed. The old deployment
-stays up. So does anything else that stops a build: the database locked or out of quota, the deploy
-hook deleted, or the smoke check failing.
+stays up. So does anything else that stops a build: the database locked or out of quota, or the
+deploy hook deleted. A failing smoke check stops the first build of a commit from going live; the
+rebuilds of 1 Dec 2026, of a commit that had already passed, did not wait for one.
 
 One of those the moderator is told at once. When a takedown's call to the hook is refused, cannot
 be reached, or there is no hook, the record is still hidden in the database, and the moderator's

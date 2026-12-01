@@ -17,12 +17,13 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDatabase, type TestDatabase } from '../db/testing';
 import * as schema from '../db/schema';
 import { ensureProfileShell, provisionMember, type Member } from '../src/server/auth/member';
 import type { User } from '@privy-io/node/resources';
+import { CRON_BUDGET_MS } from '../src/server/integrations/baserow/runtime';
 import { attemptClaim } from '../src/server/members/claims';
 import { updateProfile } from '../src/server/members/profile';
 import { publishProfile } from '../src/server/members/publish';
@@ -128,7 +129,7 @@ describe('requestRebuild', () => {
       method: 'POST',
       signal: expect.any(AbortSignal),
     });
-    expect(HOOK_TIMEOUT_MS).toBe(5_000);
+    expect(HOOK_TIMEOUT_MS).toBe(20_000);
     expect(await state()).toEqual({
       at: new Date(T0).toISOString(),
       urgentAt: null,
@@ -138,23 +139,94 @@ describe('requestRebuild', () => {
     });
   });
 
-  it('a hook that does not answer in time is unreachable, and gives its windows back', async () => {
-    const hangs = vi.fn(async (_url: string, init: RequestInit) => {
-      expect(init.signal).toBeInstanceOf(AbortSignal);
-      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  describe('the 20 seconds the hook is given', () => {
+    // A fake clock for the hook and for its time limit. Vitest's fake timers do not move
+    // `AbortSignal.timeout`, so here it is built on `setTimeout`, which they do.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const limit = new AbortController();
+        const late = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        setTimeout(() => limit.abort(late), ms);
+        return limit.signal;
+      });
     });
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(await ask(0, {}, hangs as never)).toEqual({
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    /**
+     * A hook that answers 201 after `ms`, or never. Like `fetch`, it stops waiting when its
+     * signal aborts. `asked` resolves once the claim is made and the hook is being called.
+     */
+    const slow = (ms?: number) => {
+      let signal!: AbortSignal;
+      let reached = () => {};
+      const asked = new Promise<void>((resolve) => (reached = resolve));
+      const hook = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            signal = init.signal!;
+            signal.addEventListener('abort', () => reject(signal.reason));
+            const answer = () => resolve(new Response(null, { status: 201 }));
+            if (ms !== undefined) setTimeout(answer, ms);
+            reached();
+          }),
+      );
+      return { hook, asked, aborted: () => signal.aborted };
+    };
+
+    // On 1 Dec 2026 the hook answered after 9.14 seconds. With the 5 seconds it had then, the
+    // call was reported as unreachable and gave its 30 seconds back, though the build had started.
+    it('waits for a hook that answers after 9.5 seconds, and keeps the call it claimed', async () => {
+      expect(await ask(0)).toEqual({ triggered: true });
+      const { hook, asked } = slow(9_500);
+      const outcome = ask(MINUTE, {}, hook as never);
+      await asked;
+      await vi.advanceTimersByTimeAsync(9_500);
+      expect(await outcome).toEqual({ triggered: true });
+      // Counted: it is the day's second call, and the 30 seconds run from it.
+      expect(await state()).toMatchObject({ at: new Date(T0 + MINUTE).toISOString(), count: 2 });
+      expect(await ask(MINUTE + SECOND)).toMatchObject({ reason: 'skipped', detail: 'recent' });
+    });
+
+    it('gives up after 20 seconds on a hook that never answers, and gives its windows back', async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { hook, asked, aborted } = slow();
+      const outcome = ask(0, {}, hook as never);
+      await asked;
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(aborted()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toEqual({
         triggered: false,
         reason: 'unreachable',
         detail: 'The operation was aborted due to timeout',
       });
-    } finally {
-      errors.mockRestore();
+      // The line the runbook says to look for after a slow day.
+      expect(errors).toHaveBeenCalledExactlyOnceWith(
+        '[rebuild] normal: unreachable (The operation was aborted due to timeout)',
+      );
+      // The 30 seconds are given back. The call still counts toward the day's 20.
+      expect(await state()).toMatchObject({ at: null, count: 1 });
+      expect(await ask(SECOND)).toEqual({ triggered: true });
+    });
+  });
+
+  // What this sum covers, and what it does not, is in the header of `src/server/rebuild.ts`.
+  it("both apps' maxDuration covers the Baserow queue's budget, the hook's time limit and 5 seconds more", () => {
+    for (const config of ['astro.config.mjs', 'admin/astro.config.mjs']) {
+      const code = readFileSync(config, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+      const seconds = [...code.matchAll(/\bmaxDuration:\s*(\d+)/g)].map((match) =>
+        Number(match[1]),
+      );
+      expect(seconds, config).toHaveLength(1);
+      expect(seconds[0], config).toBeGreaterThanOrEqual(
+        (CRON_BUDGET_MS + HOOK_TIMEOUT_MS) / 1000 + 5,
+      );
     }
-    expect(await state()).toMatchObject({ at: null });
-    expect(await ask(SECOND)).toEqual({ triggered: true });
   });
 
   // Node quotes the whole address when it cannot parse it, and the address is the secret.

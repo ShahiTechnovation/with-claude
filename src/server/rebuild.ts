@@ -18,8 +18,11 @@
  *               · a call was made in the last 30 seconds: that build has not
  *                 read the database yet, so it will carry this change too;
  *               · an urgent call was made in the last 10 minutes: Vercel
- *                 cancels the build in flight when the hook fires again for
- *                 the same commit, and a takedown must not be started over;
+ *                 documents that a second call for the same commit cancels
+ *                 the build in flight, and a takedown must not be started
+ *                 over. Seen once, on 1 Dec 2026, it did not cancel: a call
+ *                 90 seconds after the first left that build running, and
+ *                 both were promoted. The hold is unchanged;
  *               · 20 normal calls were already made this day (IST). Urgent
  *                 and nightly calls do not count toward the 20;
  *               · the change is a member's own, and that member's changes
@@ -29,9 +32,9 @@
  *                 for the nightly build. Staff and sync calls name no
  *                 member and have no share.
  *
- * The same cancelling means a burst of calls ends in one build. Nothing
- * drains a skipped request: it rides the next rebuild of any kind, at the
- * latest the nightly one, and the caller's message says so.
+ * The same cancelling, when it happens, means a burst of calls ends in one
+ * build. Nothing drains a skipped request: it rides the next rebuild of any
+ * kind, at the latest the nightly one, and the caller's message says so.
  *
  * ── STATE ────────────────────────────────────────────────────────────────
  *
@@ -44,8 +47,27 @@
  * made, not builds that started. A takedown whose call fails gives back only
  * its own hold: an earlier takedown's ten minutes are put back as they were.
  *
- * The hook is given 5 seconds. A member's publish and a moderator's hide wait
- * on this call, and a hook that never answers must not hold them.
+ * The hook is given 20 seconds. On 1 Dec 2026 it took about 10 to answer, and
+ * it starts the build even when the caller has stopped listening. With the 5
+ * seconds it had before, the one call measured that day (the nightly cron,
+ * run by hand) was reported as unreachable, though its build started. A
+ * takedown reported that way tells the moderator the website could not be
+ * told, and gives back the 30 seconds and the hold it claimed. A member's
+ * publish and a moderator's hide wait on this call, so they take as long as
+ * the hook does, and a hook that never answers holds them for the 20 seconds
+ * and no longer.
+ *
+ * Both apps' `maxDuration` is 40 seconds. That covers the Baserow queue's
+ * budget (12 s, `CRON_BUDGET_MS`) plus the hook (20 s), and
+ * `tests/rebuild.test.ts` fails if either config drops under those two plus
+ * 5. Outside that sum: the event sync's feed fetch (up to 20 s,
+ * `FETCH_TIMEOUT_MS` in `src/server/events/luma.ts`), a Baserow reconcile,
+ * which runs before the budget applies, and a slow Baserow request inside
+ * the queue, because the budget is checked only between jobs and one request
+ * may make 5 attempts of 8 s (`src/server/integrations/baserow/client.ts`).
+ * Any of them plus a slow hook can still reach the cap. A function stopped
+ * while it awaits the hook has already saved its writes, and keeps its
+ * claim. None of them is bounded yet.
  *
  * The hook's address is a secret (anyone holding it can start builds). It is
  * read here and nowhere else, and it is taken out of every message this file
@@ -81,8 +103,8 @@ export const URGENT_HOLD_MS = 10 * 60_000;
 export const DAILY_CAP = 20;
 /** How many of those one member's own changes may start. */
 export const MEMBER_DAILY_CAP = 5;
-/** How long the hook is given to answer. */
-export const HOOK_TIMEOUT_MS = 5_000;
+/** How long the hook is given to answer: twice the 10 seconds it took on 1 Dec 2026. */
+export const HOOK_TIMEOUT_MS = 20_000;
 
 /** `at` and `urgentAt` are ISO instants; `day` is the IST day `count` and `members` belong to. */
 export interface RebuildState {

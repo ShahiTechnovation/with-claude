@@ -162,8 +162,20 @@ restoring a database backup.
   `s-maxage` header; a missing slug answers **404**.
 - A takedown is not bounded at 60 seconds any more. Hide a project as a
   moderator and record how long it takes to answer 404: the time of one
-  urgent rebuild and its promotion, not of a cache. Nobody has measured it on
-  production yet; record the number in `docs/caching.md` ("Takedowns").
+  urgent rebuild and its promotion, not of a cache. Measured on production on
+  1 Dec 2026, on two rebuilds started by hand (no takedown was timed). The
+  nightly cron, run once by hand: about 2 minutes from the hook call to the
+  new deployment holding the domain. The same hook called with `curl`: `201`
+  after 9.14 seconds, so the deploy hook answers in about 10. Both were
+  rebuilds of a commit whose smoke check had already passed, and both were
+  promoted without waiting for a new smoke run. The second hook call, 90
+  seconds after the first, did not cancel it: both builds finished.
+  `docs/caching.md` ("The hook call") has the same figures. They are one
+  day's, and `requestRebuild()` gives the hook 20 seconds. After the next
+  slow day, look in the function logs for
+  `[rebuild] …: unreachable (The operation was aborted due to timeout)`: each
+  such line is a call the hook took longer than that to answer, so the site
+  reported the rebuild as not started, though the hook may have started it.
 - The account journeys (`scripts/dev/journey.mjs` covers them locally).
 
 ## Rollback
