@@ -1,8 +1,9 @@
 ---
 /**
  * One event, made unmissable: its plate, when and where, the room's own words, who hosts it, and the
- * way in. Rendered on the server with no client script; the chip reads the clock at render time and
- * the CDN keeps a page about a minute, so it is never stale for long.
+ * way in. Built ahead of time: the chip reads the clock at the build, and
+ * `src/scripts/event-clock.ts` corrects it (and takes Register away once the event is over) from
+ * the visitor's clock, until the nightly rebuild picks the next event.
  *
  * The host line names a host only when the host resolves to a published Ambassador record (the rule
  * the record uses everywhere). With no event, it says so and points to the Telegram.
@@ -78,7 +79,14 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
 
 {
   event ? (
-    <div class:list={['feature', !plate && 'no-plate']}>
+    <div
+      class:list={['feature', !plate && 'no-plate']}
+      data-event-clock
+      data-date={event.date}
+      data-start={event.startTime}
+      data-end={event.endTime}
+      data-override={event.statusOverride}
+    >
       {plate && (
         <figure class="feature-plate">
           <Image
@@ -101,7 +109,7 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
           />
           <figcaption class="feature-chip">
             <span class="feature-pulse" aria-hidden="true" />
-            {chip}
+            <span data-clock-chip>{chip}</span>
           </figcaption>
         </figure>
       )}
@@ -109,7 +117,7 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
         {!plate && (
           <p class="feature-chip">
             <span class="feature-pulse" aria-hidden="true" />
-            {chip}
+            <span data-clock-chip>{chip}</span>
           </p>
         )}
         <Heading class="t-h2 feature-title" id={headingId}>
@@ -137,7 +145,13 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
         {(register || allEvents) && (
           <div class="feature-actions">
             {register && (
-              <a class="btn btn-primary" href={register} target="_blank" rel="noopener">
+              <a
+                class="btn btn-primary"
+                href={register}
+                target="_blank"
+                rel="noopener"
+                data-clock-register
+              >
                 {onLuma ? 'Register on Luma' : 'Register'}
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                   <path
@@ -175,6 +189,10 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
     </div>
   )
 }
+
+<script>
+  import '@/scripts/event-clock';
+</script>
 
 <style>
   .feature {

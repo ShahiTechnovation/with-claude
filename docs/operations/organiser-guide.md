@@ -111,7 +111,7 @@ database token can only read and write rows, never create fields.
    Editorial status is never changed on an existing row.
 
 4. The rows arrive in Neon through the normal sync once it is switched on for
-   the target environment (webhook, cron, or *Reconcile now* in the admin).
+   the target environment (webhook, cron, or _Reconcile now_ in the admin).
    Held projects are drafts; their **Review notes** say what to decide. Set
    **Editorial status** to `published` when it is resolved.
 
@@ -122,7 +122,7 @@ up-to-date information at …").
 
 ## Check missing fields
 
-Use the *Needs information* and *Missing covers* views in Baserow. In the
+Use the _Needs information_ and _Missing covers_ views in Baserow. In the
 admin, **Content sync → Needs attention** lists rows that could not be
 applied (quarantined — the last good version stays live) or are held from
 publication, with the reason.
@@ -130,9 +130,20 @@ publication, with the reason.
 ## Preview before publishing
 
 Drafts are not public. A member account with the moderator role can open
-`/projects/<slug>/` for a draft project; that view is private and never
-cached. Ask an admin to grant the role. Draft **events** cannot be previewed
-on the site yet — check them in Baserow before publishing.
+`/me/moderate/projects/<slug>/` for a draft or hidden project, and
+`/me/moderate/builders/<slug>/` for a builder; that view is private and never
+cached, and it is where the moderator's controls are. The public pages are
+the same file for everyone, so they carry no controls, and a hidden record has
+no public page at all. Two ways lead to the moderator view without typing it:
+
+- add `?moderate=1` to the public address (`/projects/<slug>/?moderate=1`,
+  `/builders/<slug>/?moderate=1`); the site sends a signed-in moderator on;
+- in the admin, a report's page links to the moderator view of the project or
+  builder it is about.
+
+Anyone who is not signed in as a moderator gets "not found" there. Ask an
+admin to grant the role. Draft **events** cannot be previewed on the site yet
+— check them in Baserow before publishing.
 
 ## Publish, archive, correct
 
@@ -140,13 +151,14 @@ on the site yet — check them in Baserow before publishing.
 - Take down: set `archived` (reversible). Deleting the row also archives it.
 - Correct: edit the row. Titles and text update in place; a published slug
   never changes, so shared links keep working.
-- Something urgent (abuse, privacy): ask a moderator — moderation applies
-  immediately and Baserow cannot override it.
+- Something urgent (abuse, privacy): ask a moderator. Moderation is saved at
+  once and Baserow cannot override it; the record leaves the website when the
+  rebuild the takedown starts is promoted (`docs/caching.md`).
 
 ## Check that the sync is working
 
 Admin → **Content sync**: last successful run, pending/failed jobs, rows by
-state. *Reconcile now* re-checks every row; *Retry failed jobs* after fixing
+state. _Reconcile now_ re-checks every row; _Retry failed jobs_ after fixing
 a configuration problem.
 
 ## Process a claim

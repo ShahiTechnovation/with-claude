@@ -17,11 +17,12 @@
  * asserted the string in the meta tag would have passed throughout. So this
  * reads the tag and then FETCHES what it points at, and decodes the bytes.
  *
- * The event pages are `prerender = false` — serverless functions reading the
- * database per request — so there is no event HTML in a local build to read.
- * This has to run against something deployed, which is why it is a script you
- * run against a deployment rather than part of `npm test`. Nothing runs it
- * automatically yet; wiring it into the preview smoke workflow is separate.
+ * The event pages are built ahead of time, one file per event the database
+ * holds, so which pages exist depends on the data a build was given. This
+ * reads a running site (a local server, or a preview with the bypass header)
+ * rather than a fixture, which is why it is a script you run by hand and not
+ * part of `npm test`. The production origin's firewall challenges scripts, so
+ * after a deploy the cards are checked in a browser.
  *
  * ── ONE SUBTLETY WORTH THE PARAGRAPH ────────────────────────────────────
  *
@@ -63,7 +64,11 @@ export async function get(url, headers, origin) {
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       const scoped = new URL(url).origin === origin ? headers : {};
-      const res = await fetch(url, { headers: scoped, signal: controller.signal, redirect: 'manual' });
+      const res = await fetch(url, {
+        headers: scoped,
+        signal: controller.signal,
+        redirect: 'manual',
+      });
       const location = res.headers.get('location');
       if (res.status < 300 || res.status > 399 || !location) return res;
       url = new URL(location, url).href;

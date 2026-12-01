@@ -22,9 +22,10 @@ import { and, eq } from 'drizzle-orm';
 import { pooledDb } from '../../../../db/pool';
 import * as schema from '../../../../db/schema';
 import { guardMutation, json } from '@/server/http/guard';
-import { can, projectAccess } from '@/server/projects/lifecycle';
+import { can, isPublicProject, projectAccess } from '@/server/projects/lifecycle';
+import { requestRebuild, websiteUpdate } from '@/server/rebuild';
 import { publishProjectCover, resolveCoverChoice } from '@/server/media/covers';
-import { publishBlockers } from '@/server/members/projects';
+import { changedFields, publishBlockers } from '@/server/members/projects';
 
 export const prerender = false;
 
@@ -125,8 +126,16 @@ export const PUT: APIRoute = async ({ request, params }) => {
 
   // Only what was actually sent. `undefined` means absent; `null` means clear.
   const fields = [
-    'title', 'summary', 'description', 'claudeUsage', 'cityId',
-    'category', 'url', 'repoUrl', 'videoUrl', 'tags',
+    'title',
+    'summary',
+    'description',
+    'claudeUsage',
+    'cityId',
+    'category',
+    'url',
+    'repoUrl',
+    'videoUrl',
+    'tags',
   ] as const;
 
   const update: Record<string, unknown> = {};
@@ -149,7 +158,9 @@ export const PUT: APIRoute = async ({ request, params }) => {
     const [city] = await db
       .select({ id: schema.cities.id })
       .from(schema.cities)
-      .where(and(eq(schema.cities.id, update.cityId as string), eq(schema.cities.status, 'published')));
+      .where(
+        and(eq(schema.cities.id, update.cityId as string), eq(schema.cities.status, 'published')),
+      );
     if (!city) return json({ error: 'That is not a city on the atlas.', field: 'cityId' }, 422);
   }
 
@@ -157,28 +168,39 @@ export const PUT: APIRoute = async ({ request, params }) => {
     return json({ error: 'Nothing to update.' }, 422);
   }
 
+  // The row as it is: what the edit is checked against, and compared with.
+  const [current] = await db
+    .select({
+      title: schema.projects.title,
+      summary: schema.projects.summary,
+      description: schema.projects.description,
+      claudeUsage: schema.projects.claudeUsage,
+      category: schema.projects.category,
+      cityId: schema.projects.cityId,
+      url: schema.projects.url,
+      repoUrl: schema.projects.repoUrl,
+      videoUrl: schema.projects.videoUrl,
+      tags: schema.projects.tags,
+      imageId: schema.projects.imageId,
+      imagePath: schema.projects.imagePath,
+    })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, projectId));
+
   /**
    * A PUBLIC project must stay publishable. Without this, clearing the
    * description of a live project would leave an incomplete page on the
    * website that the publish gate would never have let through.
    */
   if (access.project.publicationStatus === 'published') {
-    const [current] = await db
-      .select({
-        title: schema.projects.title,
-        summary: schema.projects.summary,
-        description: schema.projects.description,
-        claudeUsage: schema.projects.claudeUsage,
-        category: schema.projects.category,
-        cityId: schema.projects.cityId,
-      })
-      .from(schema.projects)
-      .where(eq(schema.projects.id, projectId));
-    const blockers = publishBlockers({ ...current, ...update } as Parameters<typeof publishBlockers>[0]);
+    const blockers = publishBlockers({ ...current, ...update } as Parameters<
+      typeof publishBlockers
+    >[0]);
     if (blockers.length > 0) {
       return json(
         {
-          error: 'A published project needs these fields. Archive it first if you want to remove them.',
+          error:
+            'A published project needs these fields. Archive it first if you want to remove them.',
           field: blockers[0].field,
           blockers,
         },
@@ -186,6 +208,14 @@ export const PUT: APIRoute = async ({ request, params }) => {
       );
     }
   }
+
+  /**
+   * The editor sends every field on every save. A save that changes none of
+   * them writes nothing: no new `updatedAt` (the account area reads it to say
+   * whether the website shows this version), no audit row, and no rebuild.
+   */
+  const changed = changedFields(current, update);
+  if (changed.length === 0) return json({ ok: true }, 200);
 
   update.updatedAt = new Date();
 
@@ -202,11 +232,16 @@ export const PUT: APIRoute = async ({ request, params }) => {
       entityId: projectId,
       // The changed FIELD NAMES, never their values — an audit row should not
       // become a second copy of a member's content.
-      after: { fields: Object.keys(update).filter((key) => key !== 'updatedAt'), role: access.role },
+      after: { fields: changed, role: access.role },
     });
   });
 
-  return json({ ok: true }, 200);
+  // A public project's page is built ahead of time: the edit shows after a rebuild, which is
+  // counted against this member's share of the day. A draft's edit shows nowhere, so it asks
+  // for none. `websiteUpdate` tells the editor what to say (src/lib/website-update.ts).
+  if (!isPublicProject(access.project)) return json({ ok: true }, 200);
+  const rebuild = await requestRebuild({ member: member.id }, { db });
+  return json({ ok: true, websiteUpdate: websiteUpdate(rebuild) }, 200);
 };
 
 export const ALL: APIRoute = () => json({ error: 'Method not allowed' }, 405, { Allow: 'PUT' });

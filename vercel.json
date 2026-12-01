@@ -1,14 +1,30 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": [
-    "sin1"
-  ],
+  "regions": ["sin1"],
   "trailingSlash": true,
   "redirects": [
     {
-      "source": "/:path((?!projects/|_astro/|_image|_server-islands/|api/reports/|favicon|apple-touch-icon|robots\\.txt|site\\.webmanifest|fonts/|_vercel/).+)",
+      "source": "/",
+      "has": [{ "type": "host", "value": "projects.withclaude.in" }],
+      "destination": "https://www.withclaude.in/projects/",
+      "permanent": false
+    },
+    {
+      "source": "/:path(.+)",
       "has": [{ "type": "host", "value": "projects.withclaude.in" }],
       "destination": "https://www.withclaude.in/:path",
+      "permanent": false
+    },
+    {
+      "source": "/projects/:slug/",
+      "has": [{ "type": "query", "key": "moderate" }],
+      "destination": "/me/moderate/projects/:slug/",
+      "permanent": false
+    },
+    {
+      "source": "/builders/:slug/",
+      "has": [{ "type": "query", "key": "moderate" }],
+      "destination": "/me/moderate/builders/:slug/",
       "permanent": false
     }
   ],

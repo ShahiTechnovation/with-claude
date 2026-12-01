@@ -23,7 +23,8 @@ const frames = selectors
   .photoRecord()
   .filter((p) => p.src !== skip)
   .map((p) => ({ ...p, image: asset(p.src) }))
-  // The home page stays up without one photo, but says so: /gallery/ answers 503 for the same row.
+  // The page is built without that one photo, and the build log says so. /gallery/, the event
+  // page and the story strip do the same.
   .filter((p) => {
     if (p.image) return true;
     console.error(

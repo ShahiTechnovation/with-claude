@@ -3,7 +3,8 @@
 The community directory and event record for people building with Claude in India.
 
 - Site: <https://www.withclaude.in>
-- Project directory: <https://projects.withclaude.in>
+- Project directory: <https://www.withclaude.in/projects/> (`projects.withclaude.in` redirects
+  there)
 - Admin, staff only: <https://admin.withclaude.in>
 
 WITH CLAUDE is an independent, volunteer-run community project. It isn't an Anthropic property,
@@ -39,8 +40,8 @@ where, who is building, what they made, and how to take part.
 - **Cities** are plotted on an atlas by their real coordinates. A city's community state is derived
   from verified records and can't be set by hand.
 - **Builders and Ambassadors** have public profiles. Members can claim and edit their own.
-- **The project directory** (`projects.withclaude.in`) lists projects with filters, member
-  submissions, claims and moderation.
+- **The project directory** (`/projects/`) lists projects with filters, member submissions, claims
+  and moderation.
 - **Practice archives** hold stories, use cases and guides, each held to a published standard.
 - **Search** at `/discover` covers the whole record.
 - **Member accounts** live under `/me/`, with sign-in through Privy.
@@ -61,7 +62,7 @@ Three rules apply across the codebase:
 
 | Area               | Choice                                                                   |
 | ------------------ | ------------------------------------------------------------------------ |
-| Framework          | Astro 7 and TypeScript. `output: 'static'`, with on-demand routes        |
+| Framework          | Astro 7 and TypeScript. `output: 'static'`: public pages are prebuilt    |
 | Interactive UI     | React 19 islands, plus small vanilla TypeScript islands                  |
 | Database           | Neon PostgreSQL with Drizzle ORM; migrations through `drizzle-kit`       |
 | Member sign-in     | Privy                                                                    |
@@ -86,7 +87,7 @@ src/                 the public site
   server/            server-only code: auth, members, projects, media, events, integrations
   scripts/           browser islands
   styles/            design tokens, fonts and global CSS
-  middleware.ts      request middleware, including the projects.withclaude.in host
+  middleware.ts      request middleware, including the projects.withclaude.in redirect
 admin/               the staff app: a separate Astro app and Vercel project
 db/                  shared by both apps: schema, migrations, importer, snapshot, DB clients
 scripts/             operational CLIs (backfill, import, baserow, media) and dev tools (dev/)
@@ -111,9 +112,12 @@ npm install
 npm run dev          # http://localhost:4321
 ```
 
-Prerendered pages render from the TypeScript record in `src/data/` with no configuration.
-On-demand pages read Neon on every request, so they need `DATABASE_URL`. These are the homepage,
-events, cities, builders, ambassadors, projects, search, the gallery and the member area.
+Every public page is built ahead of time. With the default `DATA_SOURCE=ts` they render from the
+TypeScript record in `src/data/` with no configuration; that record has no project directory, so
+`/projects/` is empty and there are no project or builder pages. With `DATA_SOURCE=db`,
+`npm run dev` first takes a snapshot of the database (`predev`, the same step as `prebuild`) and
+the pages render from it: a change in the database shows after a restart. The member area
+(`/me/`) and the API read the database on every request, so they need `DATABASE_URL`.
 
 ### Set up a local database
 
@@ -154,20 +158,20 @@ links are built from it, and every state-changing request is checked against it.
 All variables are documented in `.env.example` and `admin/.env.example`. The main groups for the
 public site:
 
-| Variable                                                  | Purpose                                                              |
-| --------------------------------------------------------- | -------------------------------------------------------------------- |
-| `DATABASE_URL`                                            | Neon or local PostgreSQL. Needed by every on-demand page and command |
-| `DATABASE_URL_READONLY`                                   | A SELECT-only role for the build snapshot. Recommended               |
-| `DATA_SOURCE`                                             | `ts` (default, the rollback path) or `db` (what production runs)     |
-| `SUBMISSION_IP_SALT`                                      | Salt for hashing submitter IPs. Rotating it resets rate limits       |
-| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`        | The submission acknowledgement email                                 |
-| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, `PRIVY_APP_SECRET` | Member sign-in                                                       |
-| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS`    | Optional Privy settings                                              |
-| `BLOB_READ_WRITE_TOKEN`                                   | Vercel Blob, for member uploads. Injected by Vercel                  |
-| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                        | Optional overrides for the event feed                                |
-| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                     | Only for a calendar this account administers                         |
-| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                   | Scheduled jobs and the nightly rebuild                               |
-| `BASEROW_*`                                               | Content operations. See `docs/baserow/setup.md`                      |
+| Variable                                                  | Purpose                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `DATABASE_URL`                                            | Neon or local PostgreSQL. Needed by the member area, API and CLIs  |
+| `DATABASE_URL_READONLY`                                   | A SELECT-only role for the build snapshot (`db/readonly-role.sql`) |
+| `DATA_SOURCE`                                             | `ts` (default, the rollback path) or `db` (what production runs)   |
+| `SUBMISSION_IP_SALT`                                      | Salt for hashing submitter IPs. Rotating it resets rate limits     |
+| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`        | The submission acknowledgement email                               |
+| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, `PRIVY_APP_SECRET` | Member sign-in                                                     |
+| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS`    | Optional Privy settings                                            |
+| `BLOB_READ_WRITE_TOKEN`                                   | Vercel Blob, for member uploads. Injected by Vercel                |
+| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                        | Optional overrides for the event feed                              |
+| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                     | Only for a calendar this account administers                       |
+| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                   | Scheduled jobs, and rebuilds when content changes                  |
+| `BASEROW_*`                                               | Content operations. See `docs/baserow/setup.md`                    |
 
 Never prefix a secret with `PUBLIC_`. Astro inlines `PUBLIC_*` variables into the browser bundle.
 The only `PUBLIC_` variables are non-secret settings: the two `PUBLIC_PRIVY_*` values here, and the
@@ -195,8 +199,10 @@ that prefix, and `tests/security.test.ts` searches the built bundle for connecti
 | `npm run baserow:check-schema`    | Check a Baserow workspace against the spec. Read-only             |
 | `npm run baserow:discover`        | Build `BASEROW_CONFIG` from a workspace's live fields             |
 
-npm runs `prebuild` (`db/snapshot.ts`) before every build. With `DATA_SOURCE=db` it reads the
-database once and writes `.astro/dataset.json`. With `ts` it does nothing.
+npm runs `prebuild` (`db/snapshot.ts`) before every build, and `predev` before `npm run dev`. With
+`DATA_SOURCE=db` it reads the database once and writes `.astro/dataset.json`: the record set and
+the project and builder pages' data. With `ts` it does nothing. `astro build` itself opens no
+database connection.
 
 ## Testing
 
@@ -265,28 +271,34 @@ The same script runs locally against any URL:
 BASE=http://localhost:4321 PAGES=/,/events/,/projects/ STRICT=1 node scripts/dev/visual-review.mjs
 ```
 
-`scripts/dev/share-cards-audit.mjs` checks the event share cards on a deployment. It's run by hand,
-because event pages render on demand and a local build has no event HTML to read.
+`scripts/dev/share-cards-audit.mjs` checks the event share cards of a running site. It's run by
+hand, against a local server or a preview. The live site's firewall challenges scripts, so checks
+after a deploy are done in a browser.
 
 ```bash
-BASE=https://www.withclaude.in node scripts/dev/share-cards-audit.mjs
+BASE=http://localhost:4321 node scripts/dev/share-cards-audit.mjs
 ```
 
 ## Deployment
 
 The repository deploys to two Vercel projects:
 
-| Project             | Root      | Serves                                           |
-| ------------------- | --------- | ------------------------------------------------ |
-| `with-claude`       | repo root | `www.withclaude.in` and `projects.withclaude.in` |
-| `with-claude-admin` | `admin`   | `admin.withclaude.in`                            |
+| Project             | Root      | Serves                                                        |
+| ------------------- | --------- | ------------------------------------------------------------- |
+| `with-claude`       | repo root | `www.withclaude.in`; `projects.withclaude.in` redirects to it |
+| `with-claude-admin` | `admin`   | `admin.withclaude.in`                                         |
 
 The admin project needs **Include files outside the root directory** turned on, because it imports
 `../db`. Its build command is `npm run build`, run inside `admin`.
 
 The public site is static first. Pages are files on the CDN unless a route sets
-`export const prerender = false`. The list of on-demand routes is enumerated in
+`export const prerender = false`. Every page a visitor or a crawler reads is a file; the on-demand
+routes are the API, the member area and the moderator's view inside it. The list is enumerated in
 `tests/admin-isolation.test.ts`, which fails when a new one isn't recorded there.
+
+A change in the database reaches the site through a rebuild. `src/server/rebuild.ts` asks for one
+when content changes and limits how often: `docs/caching.md` has the rules and what a takedown
+takes.
 
 ### Scheduled jobs
 
@@ -298,9 +310,12 @@ Defined in `vercel.json`. Times are UTC, with IST in brackets.
 | `/api/cron/events-sync`       | 21:45 (03:15) | Sync events from the Luma feed                    |
 | `/api/cron/rebuild`           | 22:30 (04:00) | Trigger a production build through a deploy hook  |
 
-The rebuild exists because event lifecycle is computed from the clock, so prerendered pages go
-stale without a commit. Create a deploy hook under Project Settings → Git → Deploy Hooks and set
-`VERCEL_DEPLOY_HOOK_URL`. Vercel sets `CRON_SECRET`, and the routes refuse to run without it.
+The nightly rebuild exists because event lifecycle is computed from the clock, so prerendered pages
+go stale without a commit; it is also the build that carries any change the rebuild limiter held
+back during the day. Create a deploy hook under Project Settings → Git → Deploy Hooks and set
+`VERCEL_DEPLOY_HOOK_URL` on both Vercel projects (the admin asks for rebuilds too). Vercel sets
+`CRON_SECRET`, and the routes refuse to run without it. Hobby crons fire anywhere inside the hour,
+so a sync that changes a public record asks for its own rebuild instead of relying on the order.
 
 ### Database changes
 
@@ -346,10 +361,11 @@ sitemap read from it. After a brand change, regenerate the share card with `node
 **Data.** `DATA_SOURCE` selects where the public record comes from: `ts` reads the authored
 TypeScript in `src/data/`, and `db` reads Neon, which is what production runs. Both produce the
 same `RecordSet` (`src/data/source.ts`), and every selector sits above that seam, so the two
-sources are checked by comparing one value (`tests/equivalence.test.ts`). With `db`, prerendered
-pages read a snapshot that `db/snapshot.ts` takes once before the build. On-demand pages read Neon
-per request through `loadLiveRecords()` in `src/server/directory.ts`. That function currently
-limits live event listings to events credited to the Bhopal Ambassador.
+sources are checked by comparing one value (`tests/equivalence.test.ts`). With `db`, every public
+page reads a snapshot that `db/snapshot.ts` takes once before the build: the record set, and a
+`directory` section for the project and builder pages. `records()` in `src/data/dataset.ts`
+currently limits event listings to events credited to the Bhopal Ambassador
+(`src/data/host-filter.ts`).
 
 **Identity.** Members sign in with Privy. `src/server/auth/privy.ts` is the only code that turns a
 token into an identity, and it returns the Privy DID and nothing else. Staff use Better Auth in

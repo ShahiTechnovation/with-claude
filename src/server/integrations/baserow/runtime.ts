@@ -8,6 +8,7 @@
  * or not.
  */
 import { pooledDb } from '../../../../db/pool';
+import { requestRebuild } from '../../rebuild';
 import { createBaserowClient } from './client';
 import { baserowSettings, type BaserowSettings } from './config';
 import { endRun, pruneJobs, reconcile, runQueue, startRun, type RunCounts } from './sync';
@@ -64,6 +65,11 @@ export async function runSync(
     const counts = await runQueue(db, client, settings.config, { budgetMs: remaining, trigger });
     await endRun(db, runId, { ...counts, ...(report ? { reconcile: report } : {}) });
     if (trigger === 'reconcile') await pruneJobs(db);
+    // The public pages are built ahead of time. A run that wrote a record (applied it, held it
+    // back as a draft, or archived one deleted upstream) asks for a rebuild; a run that found
+    // nothing changed asks for none. The reconcile cron no longer has to finish before the
+    // nightly rebuild starts.
+    if (counts.applied + counts.held + counts.tombstoned > 0) await requestRebuild({}, { db });
     return { ran: true, started: true, counts, reconcile: report };
   } catch (error) {
     // Before `endRun`: it keeps 300 characters and no stack, and it can fail

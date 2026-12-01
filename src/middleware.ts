@@ -1,12 +1,12 @@
 /**
  * Request middleware: refuse the Vercel adapter's path-override header, then
- * serve the Project Directory at projects.withclaude.in (see
+ * send projects.withclaude.in to the main site (see
  * `src/lib/directory-host.ts`).
  *
  * Runs for server-rendered routes. Prerendered pages are files on the CDN and
- * never reach this; on the directory host they are redirected at the edge by
- * the matching rule in `vercel.json`. Every other host passes straight
- * through, untouched.
+ * never reach this; on the directory host everything is redirected at the
+ * edge by the matching rules in `vercel.json`, and this gives an on-demand
+ * route the same answer. Every other host passes straight through, untouched.
  */
 import { defineMiddleware } from 'astro:middleware';
 import { routeDirectoryHost } from './lib/directory-host';
@@ -19,7 +19,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return new Response(null, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   }
   const route = routeDirectoryHost(context.url.hostname, context.url.pathname, context.url.search);
-  if (route.kind === 'rewrite') return context.rewrite(route.to);
   if (route.kind === 'redirect') return context.redirect(route.to, 302);
   return next();
 });

@@ -15,10 +15,10 @@ describe('the project directory at /projects/', () => {
   const detail = source('src/pages/projects/[slug].astro');
   const builder = source('src/pages/builders/[slug].astro');
 
-  it('is its own server-rendered page, never a redirect', () => {
-    expect(index).toContain('export const prerender = false;');
-    expect(index).not.toMatch(/Astro\.redirect\(/);
-    expect(index).toContain('projectArchive(Astro.url.searchParams)');
+  it('is its own page, built ahead of time, never a redirect', () => {
+    expect(index).not.toMatch(/export const prerender/);
+    expect(index).not.toMatch(/Astro\.(redirect|url|request|response)/);
+    expect(index).toContain('const { totalPublic, atEvents, facets } = projectArchive();');
   });
 
   it('counts projects for its lead the way the homepage does: those built at a public event', () => {
@@ -31,8 +31,8 @@ describe('the project directory at /projects/', () => {
     );
   });
 
-  it('lists in its ItemList every card the grouped view shows, not just the first page', () => {
-    expect(index).toContain('const listed = grouped ? groups.flatMap((g) => g.items) : items;');
+  it('lists in its ItemList every card the page carries', () => {
+    expect(index).toContain('const listed = groups.flatMap((g) => g.items);');
     expect(index).toMatch(/itemListSchema\(\s*listed\.map\(/);
   });
 
@@ -41,9 +41,94 @@ describe('the project directory at /projects/', () => {
     expect(detail).toMatch(/\.pd-built-with \{\s*white-space: pre-line;/);
   });
 
-  it('answers a missing or hidden project with a real 404, not a redirect', () => {
-    expect(detail).not.toMatch(/Astro\.redirect\(/);
-    expect(detail).toMatch(/Astro\.rewrite\('\/not-found\/'\)|Astro\.response\.status = 404/);
+  // A project that is not public has no file, so its address is the site's 404.html (status 404).
+  it('writes a page for public projects only, so a missing or hidden one is the 404', () => {
+    expect(detail).not.toMatch(/Astro\.(redirect|rewrite)\(/);
+    expect(detail).toMatch(
+      /export function getStaticPaths\(\) \{\s*return publicPaths\(\)\.projects\.map\(\(\{ slug \}\) => \(\{\s*params: \{ slug \},\s*props: projectPage\(slug\)!,/,
+    );
+    expect(builder).toMatch(
+      /export function getStaticPaths\(\) \{\s*return publicPaths\(\)\.builders\.map\(\(\{ slug \}\) => \(\{\s*params: \{ slug \},\s*props: builderPage\(slug\)!,/,
+    );
+  });
+
+  /**
+   * The two pages are files on the CDN: the same for everyone. They read
+   * nothing from the request, so a moderator's controls can never be built
+   * into the public copy; the moderator's routes render the same files with
+   * the live record and `isModerator`.
+   */
+  it('a project or builder page takes everything from its props, and the controls only from the moderator route', () => {
+    for (const page of [detail, builder]) {
+      expect(page).not.toMatch(/Astro\.(url|request|response|params)|isRequestModerator|Cache/);
+      expect(page).toContain('isModerator = false } = Astro.props;');
+      expect(page).toContain('isModerator={isModerator}');
+    }
+    const moderated = [
+      ['projects', 'moderatorProject', 'ProjectPage'],
+      ['builders', 'moderatorBuilder', 'BuilderPage'],
+    ] as const;
+    for (const [kind, reader, component] of moderated) {
+      const route = source(`src/pages/me/moderate/${kind}/[slug].astro`);
+      expect(route).toContain('export const prerender = false;');
+      expect(route).toContain(`import ${component} from '../../../${kind}/[slug].astro';`);
+      // Private before anything is read, and on the 404 too.
+      expect(route).toMatch(
+        new RegExp(
+          `privateCache\\(Astro\\);\\s*const page = await ${reader}\\(Astro\\.request, Astro\\.params\\.slug \\?\\? ''\\);\\s*if \\(!page\\) Astro\\.response\\.status = 404;`,
+        ),
+      );
+      // With what this deployment still serves of the record, read after the moderator check:
+      // straight after a hide the public page is still up, and the banner has to say so.
+      expect(route).toContain(`<${component} {...page} isModerator onWebsite={onWebsite} />`);
+      expect(route).toMatch(/const onWebsite = page\s*\?\s*(projectOnWebsite|builderOnWebsite)\(/);
+      expect(route.indexOf('const onWebsite = page')).toBeGreaterThan(
+        route.indexOf(`const page = await ${reader}(`),
+      );
+      expect(route).not.toMatch(/Astro\.rewrite|publicCache/);
+    }
+    // The prebuilt pages are never given it: only the two routes above name the readers, and
+    // the banner asks for it before it says the page is still up.
+    for (const page of [detail, builder]) {
+      expect(page).not.toMatch(/projectOnWebsite|builderOnWebsite/);
+      expect(page).toContain('const { onWebsite } = Astro.props;');
+      expect(page).toMatch(/onWebsite !== undefined &&\s*mayStillShow\(onWebsite\)/);
+      expect(page).toContain('HIDDEN_STAYS');
+    }
+    expect(detail).toContain(
+      "['restricted', 'removed', 'archived'].includes(project.moderationState)",
+    );
+    // A project nobody hid can be served too: its owner archived it or returned it to a draft,
+    // and the rebuild has not landed. The banner says the page stays and to use Hide. "Not
+    // visible to the public" is left for a project with no page.
+    const banner = detail.replace(/\s+/g, ' ');
+    expect(banner).toContain('const served = onWebsite !== undefined && mayStillShow(onWebsite);');
+    expect(banner).toContain(
+      "const hiddenButServed = served && ['restricted', 'removed', 'archived'].includes(project.moderationState);",
+    );
+    expect(banner).toContain(
+      [
+        '{hiddenButServed ? ( <>{HIDDEN_STAYS} You are seeing it because you are a moderator.</> )',
+        ': served ? ( <> {notPublicStays(project.publicationStatus)} You are seeing it because you are a moderator. </> )',
+        ': ( <> Not visible to the public — {project.publicationStatus} · {project.moderationState}. You are seeing it because you are a moderator. </> )}',
+      ].join(' '),
+    );
+    // The lines for a record whose page is gone are as they were.
+    expect(detail.replace(/\s+/g, ' ')).toContain(
+      'Not visible to the public — {project.publicationStatus} · {project.moderationState}. You are seeing it because you are a moderator.',
+    );
+    expect(builder).toContain("'RESTRICTED / REMOVED — not visible to the public.'");
+    // The moderator is checked before any read.
+    const readers = source('src/server/public/pages.ts');
+    for (const [, reader] of moderated) {
+      const body = readers.slice(readers.indexOf(`export async function ${reader}(`));
+      expect(
+        body.indexOf('if (!(await isRequestModerator(request))) return null;'),
+      ).toBeGreaterThan(-1);
+      expect(body.indexOf('if (!(await isRequestModerator(request))) return null;')).toBeLessThan(
+        body.indexOf('pooledDb()'),
+      );
+    }
   });
 
   /** Directory styles load on the routes that use them, never site-wide. */
@@ -65,20 +150,39 @@ describe('the project directory at /projects/', () => {
     }
   });
 
-  it('the default view is one group per event; anything else is a flat grid with the count', () => {
+  it('the page is one group per event with every card; a filter hides cards, it does not change the page', () => {
     expect(index).toContain('<PageIntro title="Made with Claude." size="lg">');
-    expect(index).toContain('await projectGroups()');
-    // Only the unfiltered first page in the default order is grouped.
-    expect(index).toMatch(/unfiltered && query\.page === 1 && query\.sort === 'event'/);
+    expect(index).toContain('const groups = projectGroups();');
     expect(index).toContain('<ProjectGroup');
     expect(index).toContain('plate={eventPlate(g.event)}');
-    expect(index).toContain('<ProjectGrid items={items.map((p) => cardProps(p))} level="h3" />');
-    expect(index).toMatch(/\{!grouped && pageCount > 1 && \(/);
+    // Each card carries what the filter reads; the script only hides.
+    expect(index).toContain(
+      'const card = (p: PublicProjectCard) => cardProps(p, { data: cardAttributes(filterCard(p)) });',
+    );
+    expect(index.match(/items=\{g\.items\.map\(card\)\}/g)).toHaveLength(2);
+    expect(source('src/components/ProjectCard.astro')).toContain(
+      "<article class:list={['pcard', `is-${size}`]} {...data}>",
+    );
+    // No flat grid and no pager: the filtered view is this same page.
+    expect(index).not.toMatch(/<ProjectGrid|dir-pager|pageHref/);
+    // The states the script copies in while a filter is on.
+    expect(index).toMatch(
+      /<template data-dir-chips>\s*<ul class="dir-chips" aria-label="Active filters">/,
+    );
+    expect(index).toMatch(/<template data-dir-empty>\s*<div class="dir-empty">/);
     expect(index).toContain('Nothing matches that yet.');
     expect(index).toContain('Built something with Claude?');
     expect(index).toContain('href="/me/projects/new/"');
-    // Filtered and paged views stay out of the index.
-    expect(index).toContain('noindex={filtered || page > 1}');
+    // A filtered address is this file: its canonical is the bare path, so no noindex is needed.
+    expect(index).not.toContain('noindex');
+  });
+
+  it('without JavaScript every project is listed and the toolbar is not shown', () => {
+    expect(index).toContain('<div class="dir-bar js-only">');
+    expect(index).not.toContain('no-js-only');
+    expect(source('src/styles/base.css')).toMatch(
+      /html:not\(\.js\) \.js-only \{\s*display: none !important;/,
+    );
   });
 
   it('"Show N more" stays one line on a phone; the accessible name keeps the event', () => {
@@ -136,10 +240,6 @@ describe('the project directory at /projects/', () => {
     expect(source('src/components/react/ReportModal.tsx')).toContain(
       "`client:visible={{ rootMargin: '600px' }}`",
     );
-  });
-
-  it('the Report link on projects.withclaude.in is the same flush text link as the button', () => {
-    expect(detail).toMatch(/<a\s+class="link"\s+href=\{`\$\{MAIN_ORIGIN\}\/projects\//);
   });
 
   it('a <button class="link"> sits flush because .link has no side padding', () => {

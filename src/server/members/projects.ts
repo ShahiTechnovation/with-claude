@@ -138,6 +138,31 @@ export async function canEditProject(
   return (await memberCan(memberId, projectId, 'edit', db)) !== null;
 }
 
+/**
+ * The keys of `update` whose value differs from the row's.
+ *
+ * A save that changes nothing writes nothing and asks for no rebuild: the
+ * editor sends every field each time, and each rebuild reads the whole record
+ * from the database. Values are compared as stored (text, null, a list of
+ * tags). Anything else counts as changed, because a wrong "unchanged" would
+ * drop a member's edit without a word.
+ */
+export function changedFields(
+  current: Record<string, unknown> | undefined,
+  update: Record<string, unknown>,
+): string[] {
+  const stored = (value: unknown) => {
+    try {
+      return JSON.stringify(value ?? null);
+    } catch {
+      return Symbol('changed');
+    }
+  };
+  return Object.keys(update).filter(
+    (key) => !current || stored(update[key]) !== stored(current[key]),
+  );
+}
+
 /** What a project is missing before it can go public. */
 export type PublishBlocker =
   | { field: 'title'; message: string }

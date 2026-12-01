@@ -131,9 +131,9 @@ describe("the public site does not share the admin's authentication", () => {
 
   it('has no auth middleware: the only middleware routes the directory host, and gates nothing', () => {
     // The admin has an auth middleware. The public site must not gate a
-    // request. Its one middleware serves projects.withclaude.in (a host
-    // rewrite/redirect) and must stay exactly that: no cookies, no session,
-    // no auth import — and every other host passes straight through
+    // request. Its one middleware sends projects.withclaude.in to the main
+    // site (a host redirect) and must stay exactly that: no cookies, no
+    // session, no auth import — and every other host passes straight through
     // (tests/directory-release-fixes.test.ts).
     expect(existsSync('src/middleware/index.ts')).toBe(false);
     const mw = readFileSync('src/middleware.ts', 'utf8');
@@ -150,6 +150,13 @@ describe("the public site does not share the admin's authentication", () => {
    * the set of server-rendered routes is ENUMERATED, and nothing joins it by
    * accident. A page that quietly became dynamic — a builder profile, a city,
    * the homepage — fails here.
+   *
+   * For a while the main public pages WERE on this list (home, events,
+   * cities, ambassadors, builders, projects, discover, the gallery and the
+   * sitemap), each reading the database per request. Crawlers on those pages
+   * ran three free limits out in November 2026, and they went back to being
+   * files. What is left is the API, the account area, the moderator's view
+   * inside it, and the on-demand not-found page.
    *
    * Kept as an exact list rather than a pattern on purpose. A regex like
    * `/^src\/pages\/(api|me)\//` would pass for a route nobody reviewed; this
@@ -187,18 +194,9 @@ describe("the public site does not share the admin's authentication", () => {
         'src/pages/api/reports/index.ts',
         'src/pages/api/submit.ts',
         'src/pages/api/webhooks/luma.ts',
-        'src/pages/ambassadors/[slug].astro',
-        'src/pages/ambassadors/index.astro',
-        'src/pages/builders/[slug].astro',
-        'src/pages/builders/index.astro',
-        'src/pages/cities/[slug].astro',
-        'src/pages/cities/index.astro',
-        'src/pages/discover.astro',
-        'src/pages/events/[slug].astro',
-        'src/pages/events/index.astro',
-        'src/pages/gallery.astro',
-        'src/pages/index.astro',
         'src/pages/me/index.astro',
+        'src/pages/me/moderate/builders/[slug].astro',
+        'src/pages/me/moderate/projects/[slug].astro',
         'src/pages/me/profile/edit.astro',
         'src/pages/me/profile/index.astro',
         'src/pages/me/projects/[id]/edit.astro',
@@ -207,11 +205,29 @@ describe("the public site does not share the admin's authentication", () => {
         'src/pages/me/projects/new.astro',
         'src/pages/me/settings.astro',
         'src/pages/not-found.astro',
-        'src/pages/projects/[slug].astro',
-        'src/pages/projects/index.astro',
-        'src/pages/sitemap.xml.ts',
       ].sort(),
     );
+  });
+
+  /**
+   * And nothing the build renders reads the request. A prebuilt page that
+   * asked for a query string, a header or a cookie would get the build's, not
+   * the visitor's: that is how a moderator's view or a per-host page ends up
+   * served to everybody. The two pages that used to read `?moderate` now take
+   * everything from their props (the moderator's routes pass them).
+   */
+  it('reads no request in a page that is built ahead of time', () => {
+    const prebuilt = filesUnder('src/pages', ['.astro', '.ts']).filter(
+      (file) => !/export\s+const\s+prerender\s*=\s*false/.test(readFileSync(file, 'utf8')),
+    );
+    expect(prebuilt.length).toBeGreaterThan(20);
+    for (const file of prebuilt) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, `${file} reads the request`).not.toMatch(
+        /Astro\.request|Astro\.url\.search|Astro\.response\.(status|headers)|Astro\.rewrite\(/,
+      );
+      expect(text, `${file} sets a cache header`).not.toMatch(/publicCache|privateCache/);
+    }
   });
 
   /**
@@ -422,16 +438,25 @@ describe('nothing from a later phase has crept in', () => {
   it('confines the deploy trigger to the content state machine', () => {
     const adminSource = filesUnder('admin/src', ['.ts', '.astro']);
 
-    /** The one module allowed to call a deploy hook. */
+    /**
+     * The one admin module allowed to ask for a deployment. It no longer
+     * names the hook either: it hands the request to the public site's
+     * `src/server/rebuild.ts`, the one place the hook's address is read and
+     * the place that limits how often it is called (tests/rebuild.test.ts).
+     */
     const PUBLISHING = join('admin', 'src', 'server', 'publishing.ts');
 
     for (const file of adminSource) {
-      if (file === PUBLISHING) continue;
       const text = readFileSync(file, 'utf8');
       expect(text, `${file} triggers a deployment of its own`).not.toMatch(
         /VERCEL_DEPLOY_HOOK_URL/,
       );
+      if (file === PUBLISHING) continue;
+      expect(text, `${file} goes around the admin's deploy trigger`).not.toMatch(/requestRebuild/);
     }
+    expect(readFileSync(PUBLISHING, 'utf8')).toContain(
+      'export const triggerDeploy: Deploy = (options = {}) => requestRebuild(options);',
+    );
 
     // And the admin never decides which source the PUBLIC build reads. That is
     // an environment variable on the public project, not an admin control.
@@ -497,8 +522,8 @@ describe('nothing from a later phase has crept in', () => {
          * Two kinds of file may reach the database, and neither is rendered:
          *
          *   · a ROUTE THAT IS NOT PRERENDERED, anywhere under `src/pages/`.
-         *     `/api/*`, `/me/*`, `/projects/[slug]`, `/sitemap.xml` — the
-         *     directory is irrelevant, the `prerender = false` is the point.
+         *     `/api/*` and `/me/*` today — the directory is irrelevant, the
+         *     `prerender = false` is the point.
          *   · a server module under `src/server/`, which those routes call.
          *
          * Anything else — a prerendered page, a component, a layout, a browser

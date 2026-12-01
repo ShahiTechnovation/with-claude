@@ -14,9 +14,30 @@
  * saved handle `savePassport` refuses it, and without one there is nothing to
  * clear. The old editor omitted an empty website or role because the schema
  * rejected `""`, so those could never be cleared.
+ *
+ * The public page is built ahead of time, so a publish, and a switch between
+ * listed and unlisted, reach the website at its next update. What the editor
+ * says about that, and whether it links to the page, follows `onWebsite` and
+ * each route's `websiteUpdate` answer; the sentences are in
+ * `src/lib/website-update.ts`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SELECTABLE_ROLES } from '@/lib/roles';
+import {
+  afterChange,
+  hasPage,
+  HELD,
+  isLive,
+  mayStillShow,
+  pending,
+  saidEdited,
+  saidListing,
+  saidPublished,
+  STAYS,
+  UPDATING,
+  type OnWebsite,
+  type WebsiteUpdate,
+} from '@/lib/website-update';
 import { useAccount, USERNAME_SAVED_EVENT } from './account-context';
 import { IMAGE_ACCEPT, IMAGE_HINT, uploadImage, UploadProblem } from './upload-image';
 
@@ -36,6 +57,10 @@ export interface ProfileEditorProfile {
   builderSlug?: string | null;
   avatarMediaId?: string | null;
   avatarUrl?: string | null;
+  /** What this deployment's pages show of the profile, as the page was loaded. */
+  onWebsite?: OnWebsite;
+  /** Published, and held by moderators: no rebuild will put it on the website. */
+  held?: boolean;
 }
 
 interface Props {
@@ -108,6 +133,9 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [published, setPublished] = useState(Boolean(profile.publishedAt));
   const [builderSlug, setBuilderSlug] = useState(profile.builderSlug ?? null);
+  const [site, setSite] = useState<OnWebsite>(profile.onWebsite ?? 'absent');
+  // Nothing below promises a held profile a place on the website: no rebuild gives it one.
+  const held = Boolean(profile.held);
   const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl ?? null);
   const fileRef = useRef<HTMLInputElement>(null);
   const focusId = useRef<string | null>(null);
@@ -173,14 +201,18 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
     return { tone: 'error', text: body.error ?? 'Your changes could not be saved. Try again.' };
   };
 
-  const savePassport = async (): Promise<boolean> => {
+  /**
+   * Returns null when the save was refused, else `update` when it changed what the public
+   * sees (listed or unlisted, on a public profile): when that will show.
+   */
+  const savePassport = async (): Promise<{ update?: WebsiteUpdate } | null> => {
     // A blank username is left out of the PATCH below (sent, the server answers 422 "Choose a
     // username."), so the saved handle survives and `setSaved(form)` would show the blank as
     // saved. Refuse it here instead.
     if (saved.username && !form.username.trim()) {
       focusId.current = 'pe-username';
       setFieldErrors({ username: 'Choose a username' });
-      return false;
+      return null;
     }
     const body: Record<string, unknown> = {
       displayName: form.displayName,
@@ -202,15 +234,20 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
     });
     if (!response.ok) {
       setNotice(await failure(response));
-      return false;
+      return null;
     }
+    const { websiteUpdate: update } = (await response.json().catch(() => ({}))) as {
+      websiteUpdate?: WebsiteUpdate;
+    };
     setSaved(form);
+    // The builders list, built ahead of time, now shows the earlier choice.
+    if (update) setSite(afterChange);
     // Ends the header's "Finish your profile" nudge, here and on the next page (PrivyRoot).
     // A placeholder-shaped handle still counts as no username on the server (isPlaceholderUsername).
     if (body.username && !PLACEHOLDER_USERNAME.test(body.username as string)) {
       window.dispatchEvent(new Event(USERNAME_SAVED_EVENT));
     }
-    return true;
+    return { update };
   };
 
   const onSave = async () => {
@@ -218,12 +255,17 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
     setNotice(null);
     setFieldErrors({});
     try {
-      if (await savePassport()) {
+      const done = await savePassport();
+      if (done) {
         setNotice({
           tone: 'success',
-          text: published
-            ? 'Saved. Your public profile still shows the last published version until you update it.'
-            : 'Saved as a draft. Nothing is public until you publish.',
+          text: done.update
+            ? saidListing(done.update, form.visibility !== 'unlisted')
+            : held
+              ? 'Saved.'
+              : published
+                ? 'Saved. Your public profile still shows the last published version until you update it.'
+                : 'Saved as a draft. Nothing is public until you publish.',
         });
       }
     } catch {
@@ -241,7 +283,10 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
     setNotice(null);
     setFieldErrors({});
     try {
-      if (!(await savePassport())) return;
+      const saved = await savePassport();
+      if (!saved) return;
+      // Which way the list switched, if this press switched it (the form is saved by now).
+      const listed = form.visibility !== 'unlisted';
       const response = await account.fetch('/api/member/profile/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -251,16 +296,31 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
         setNotice(await failure(response));
         return;
       }
-      const body = (await response.json().catch(() => ({}))) as { slug?: string };
+      const body = (await response.json().catch(() => ({}))) as {
+        slug?: string;
+        websiteUpdate?: WebsiteUpdate;
+      };
       const slug = body.slug ?? builderSlug;
+      // Absent when the public profile already says all of this: nothing was published, and
+      // the page is not an update behind.
+      const update = body.websiteUpdate;
       setPublished(true);
       if (slug) setBuilderSlug(slug);
+      if (update) setSite(afterChange);
+      // A press that switched listed or unlisted says that first: a member who unlists has to
+      // read that the profile is still in the list. Otherwise a first publication has no page
+      // until the website's next update, and an update has the old one.
       setNotice({
         tone: 'success',
-        text:
-          form.visibility === 'unlisted'
-            ? 'Published. Your profile is live for anyone with the link, and is not listed or indexed.'
-            : 'Published. Your profile is live and listed in the builders directory.',
+        text: held
+          ? 'Saved.'
+          : saved.update
+            ? saidListing(saved.update, listed)
+            : update
+              ? published
+                ? saidEdited(update)
+                : saidPublished(update)
+              : 'Saved.',
       });
     } catch {
       setNotice({
@@ -328,22 +388,39 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
       <div className="panel">
         <div className="panel-head">
           <h2>Status</h2>
-          <span className={`status-badge status-badge--${published ? 'published' : 'draft'}`}>
-            {published
-              ? saved.visibility === 'unlisted'
-                ? 'Live · unlisted'
-                : 'Live · listed'
-              : 'Not public yet'}
+          <span
+            className={`status-badge status-badge--${held ? 'held' : published ? 'published' : 'draft'}`}
+          >
+            {held
+              ? HELD
+              : published
+                ? isLive(site)
+                  ? saved.visibility === 'unlisted'
+                    ? 'Live · unlisted'
+                    : 'Live · listed'
+                  : UPDATING
+                : 'Not public yet'}
           </span>
         </div>
         <p className="panel-hint">
-          {published ? (
-            <>
-              Your page is <a href={publicPath}>{publicPath}</a>.{' '}
-              {saved.visibility === 'unlisted'
-                ? 'Unlisted means anyone with the link can open it, but it is not in the directory, search or sitemap. It is not private.'
-                : 'It is listed in the builders directory and can appear in search.'}
-            </>
+          {held ? (
+            mayStillShow(site) ? (
+              STAYS
+            ) : null
+          ) : published ? (
+            isLive(site) ? (
+              <>
+                Your page is <a href={publicPath}>{publicPath}</a>.{' '}
+                {saved.visibility === 'unlisted'
+                  ? 'Unlisted means anyone with the link can open it, but it is not in the directory, search or sitemap. It is not private.'
+                  : 'It is listed in the builders directory and can appear in search.'}
+              </>
+            ) : (
+              <>
+                Your page is {hasPage(site) ? <a href={publicPath}>{publicPath}</a> : publicPath}.{' '}
+                {pending(site)}
+              </>
+            )
           ) : (
             <>Publishing creates your page at {publicPath}. Until then nothing here is public.</>
           )}
@@ -637,7 +714,7 @@ export default function ProfileEditor({ profile, uploadPrefix }: Props) {
         <button type="submit" className="button" disabled={busy !== null || !dirty || sessionGone}>
           {busy === 'save' ? 'Saving…' : dirty ? 'Save draft' : 'Saved'}
         </button>
-        {published && builderSlug && (
+        {published && builderSlug && !held && hasPage(site) && (
           <a className="button button--quiet" href={`/builders/${builderSlug}/`}>
             View public profile
           </a>

@@ -22,9 +22,7 @@ describe('the homepage at /', () => {
   it('renders the hero, then the five sections in order', () => {
     const body = home.slice(home.indexOf('\n---', 3) + 4); // after the frontmatter
     expect(body.indexOf('<Hero ')).toBeGreaterThan(-1);
-    const ids = [...body.matchAll(/<Section id="([a-z]+)"/g)]
-      .map((m) => m[1])
-      .filter((id) => id !== 'unavailable');
+    const ids = [...body.matchAll(/<Section id="([a-z]+)"/g)].map((m) => m[1]);
     expect(ids).toEqual(['next', 'cities', 'projects', 'photos', 'join']);
     expect(body.indexOf('<Hero ')).toBeLessThan(body.indexOf('<Section id="next"'));
   });
@@ -37,14 +35,17 @@ describe('the homepage at /', () => {
   });
 
   /**
-   * Prerendered, the homepage showed the build-time snapshot: a takedown stayed
-   * up until the nightly rebuild. Every record-reading section must take the
-   * request-local selectors, or it silently falls back to that snapshot.
+   * The homepage is built ahead of time, from the snapshot the prebuild took:
+   * rendered on demand it read the database for every crawler, and that ran
+   * the free limits out. A takedown reaches it through a rebuild
+   * (`src/server/rebuild.ts`), urgent for a staff takedown. Every
+   * record-reading section takes the build's one set of selectors, so no two
+   * of them can disagree about the record.
    */
-  it('feeds every record-reading section the request-local live selectors', () => {
-    expect(home).toContain('export const prerender = false;');
-    expect(home).toContain('new RecordSelectors(await loadLiveRecords())');
-    expect(home).toContain('publicCache(Astro)');
+  it('is built ahead of time, and feeds every record-reading section the same selectors', () => {
+    expect(home).not.toMatch(/export const prerender/);
+    expect(home).toContain('const selectors = getStatic();');
+    expect(home).not.toMatch(/loadLiveRecords|publicCache|privateCache|Astro\.(request|response)/);
     for (const component of ['Hero', 'EventFeature', 'CitiesBand', 'MadeWith', 'PhotoStrip']) {
       expect(home, component).toMatch(new RegExp(`<${component}\\b[^>]*selectors=\\{selectors\\}`));
     }
@@ -93,15 +94,17 @@ describe('the homepage at /', () => {
     );
   });
 
-  it('answers a failed read with an uncached 503, not stale or empty sections', () => {
-    expect(home).toContain("logReadFailure('home', error)");
-    expect(home).toContain('Astro.response.status = 503');
-    expect(home).toContain('privateCache(Astro)');
+  // A read that fails stops the prebuild, so the build fails and the page that is live stays.
+  it('has no "could not load" state: a failed read fails the build instead', () => {
+    expect(home).not.toMatch(/logReadFailure|status = 503|unavailable/);
+    expect(source('db/snapshot.ts')).toMatch(
+      /takeSnapshot\(\)\.catch\(\(error\) => \{[\s\S]*?process\.exit\(1\);/,
+    );
   });
 
   it('never names a venue that is shared only with registrants', () => {
     expect(home).toContain(
-      'event.venue.private ? selectors!.cityName(event.citySlug) : event.venue.name',
+      'event.venue.private ? selectors.cityName(event.citySlug) : event.venue.name',
     );
   });
 

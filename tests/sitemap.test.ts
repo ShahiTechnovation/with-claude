@@ -1,15 +1,25 @@
-import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
+/**
+ * /sitemap.xml, built from the same snapshot as the pages.
+ *
+ * The sitemap is written at build time now. So this seeds a real database
+ * (PGlite), takes the snapshot the prebuild would take from it (the record
+ * set and the directory), and reads the sitemap a build would write: the
+ * whole path from a row to a `<loc>`, with no database behind the route.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { loadDirectory } from '../db/snapshot';
 import { createTestDatabase, type TestDatabase } from '../db/testing';
 import * as schema from '../db/schema';
+import { __resetStaticSelectors } from '../src/data';
+import { __setDirectory, __setRecords } from '../src/data/dataset';
+import { GET } from '../src/pages/sitemap.xml';
+import { loadLiveRecords } from '../src/server/directory';
+import { publicPaths } from '../src/server/public/pages';
 
 let db: TestDatabase;
-vi.mock('../db/pool', () => ({
-  pooledDb: () => db,
-}));
 
-import { GET } from '../src/pages/sitemap.xml';
-
-describe('dynamic sitemap', () => {
+describe('the sitemap a build writes', () => {
   beforeAll(async () => {
     db = await createTestDatabase();
 
@@ -214,10 +224,61 @@ describe('dynamic sitemap', () => {
         ambassadorId: '00000000-0000-0000-0005-000000000003',
       },
     ]);
-  });
+
+    // The snapshot the prebuild would write, as the build then reads it.
+    const records = await loadLiveRecords(db);
+    __setRecords(records);
+    __setDirectory(await loadDirectory(db, records));
+    __resetStaticSelectors();
+  }, 60_000);
 
   afterAll(async () => {
+    __setRecords(undefined);
+    __setDirectory(undefined);
+    __resetStaticSelectors();
     await db?.$close();
+  });
+
+  // ── 0. Prebuilt, from the list the pages are built from ───────────────────
+  it('is written at build time, with no database behind the route', () => {
+    const route = readFileSync('src/pages/sitemap.xml.ts', 'utf8');
+    expect(route).not.toMatch(/prerender|db\/(pool|schema|client)|drizzle-orm|loadLiveRecords/);
+    expect(route).toContain('const paths = publicPaths();');
+  });
+
+  it('names every record page the build writes, and no other record URL', async () => {
+    const xml = await (await GET({} as any)).text();
+    const paths = publicPaths();
+    const built = [
+      ...paths.events.map((e) => `/events/${e.slug}/`),
+      ...paths.ambassadors.map((a) => `/ambassadors/${a.slug}/`),
+      ...paths.projects.map((p) => `/projects/${p.slug}/`),
+      // Two kinds of page are built and left out of the sitemap on purpose.
+      ...paths.builders.filter((b) => b.listed).map((b) => `/builders/${b.slug}/`),
+      ...paths.cities.filter((c) => c.indexable).map((c) => `/cities/${c.slug}/`),
+    ];
+    const listed = [
+      ...xml.matchAll(/<loc>https:\/\/www\.withclaude\.in(\/[a-z]+\/[^/<]+\/)<\/loc>/g),
+    ].map((m) => m[1]);
+    expect(built.length).toBeGreaterThan(5);
+    expect(listed.sort()).toEqual(built.sort());
+  });
+
+  it('builds a page for an unlisted builder and keeps it out of the sitemap', async () => {
+    const xml = await (await GET({} as any)).text();
+    const unlisted = publicPaths().builders.find((b) => b.slug === 'unlisted-builder');
+    expect(unlisted).toMatchObject({ listed: false });
+    expect(xml).not.toContain('unlisted-builder');
+    // The page itself is noindex.
+    expect(readFileSync('src/pages/builders/[slug].astro', 'utf8')).toContain(
+      "builderRow.profileVisibility === 'unlisted'",
+    );
+  });
+
+  it('builds a page for a quiet city and keeps it out of the sitemap', () => {
+    const cities = publicPaths().cities;
+    expect(cities.find((c) => c.slug === 'empty-city')).toMatchObject({ indexable: false });
+    expect(cities.find((c) => c.slug === 'test-city')).toMatchObject({ indexable: true });
   });
 
   // ── 1. HTTP 200 + Content-Type ────────────────────────────────────────────

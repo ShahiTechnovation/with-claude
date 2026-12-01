@@ -1,24 +1,24 @@
 ---
 /**
- * BUILDER DETAIL — server-rendered, live from Neon.
+ * BUILDER DETAIL — built ahead of time, one page per public builder.
  *
- * The builder's own row comes from `getPublicBuilderBySlug()`; their projects
- * from `builderProjects()`, which applies the same public-project predicate as
- * every list. Curated event credits and practice write-ups still come from the
- * record selectors — those change on deployment, not on self-publish.
+ * Public means published, clean and not deleted; an unlisted builder has a
+ * page too (direct link only: `noindex`, and not in the sitemap). The
+ * builder's row and projects come from the prebuild's snapshot, read there by
+ * `getPublicBuilderBySlug()` and `publicProjectsForBuilder()`, which applies
+ * the same public-project predicate as every list. Event credits and practice
+ * write-ups come from the record selectors. Anything else has no page, so its
+ * address is the site's 404.
  *
- * Non-public → a real 404 for everyone except a moderator, whose render is
- * private. Moderation controls on a PUBLIC profile appear only with
- * `?moderate=1`, a separate CDN cache key, so the plain URL is never rendered
- * per viewer. See `src/server/http/cache.ts`.
+ * A moderator's view is a separate route, /me/moderate/builders/[slug]/. It
+ * renders this file as a component, with the row as it is in the database now
+ * and `isModerator`, so it reaches hidden profiles too. That is why this file
+ * reads nothing from the request: everything comes from its props.
  */
-export const prerender = false;
-
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
-import NotFound from '@/components/NotFound.astro';
 import {
   ambassadorForBuilder,
   cityName,
@@ -36,36 +36,40 @@ import ProjectGrid from '@/components/ProjectGrid.astro';
 import EventRecord from '@/components/EventRecord.astro';
 import { profileSchema, titles, trail } from '@/lib/seo';
 import ClaimProfile from '@/components/ClaimProfile.astro';
-import { getPublicBuilderBySlug, isPublicBuilder } from '@/server/directory';
-import { builderProjects } from '@/server/public/pages';
+import { isPublicBuilder } from '@/server/directory';
+import { HIDDEN_STAYS, mayStillShow, type OnWebsite } from '@/lib/website-update';
+import { builderPage, publicPaths, type BuilderPageData } from '@/server/public/pages';
 import { ReportModal } from '@/components/react/ReportModal';
 import ModeratorControls from '@/components/ModeratorControls.astro';
-import { isRequestModerator } from '@/server/moderation';
-import { privateCache, publicCache } from '@/server/http/cache';
 
-const slug = Astro.params.slug ?? '';
-const found = /^[a-z0-9][a-z0-9_-]{0,80}$/.test(slug) ? await getPublicBuilderBySlug(slug) : null;
-const isPublic = found ? isPublicBuilder(found) : false;
-const isModerator =
-  found && (!isPublic || Astro.url.searchParams.has('moderate'))
-    ? await isRequestModerator(Astro.request)
-    : false;
-const builderRow = found && (isPublic || isModerator) ? found : null;
-
-if (!builderRow) {
-  Astro.response.status = 404;
-  publicCache(Astro);
-} else if (isModerator || !isPublic) {
-  privateCache(Astro);
-} else {
-  publicCache(Astro);
+export function getStaticPaths() {
+  return publicPaths().builders.map(({ slug }) => ({
+    params: { slug },
+    props: builderPage(slug)!,
+  }));
 }
 
-const ref = { slug: builderRow?.slug ?? '' } as never;
-const ambassador = builderRow ? ambassadorForBuilder(ref) : undefined;
-const events = builderRow ? eventsOf(ref) : [];
+interface Props extends BuilderPageData {
+  /** Set by the moderator's route only. The prebuilt page never carries the controls. */
+  isModerator?: boolean;
+  /**
+   * Set by the moderator's route only: what this deployment's pages still hold
+   * of the profile. The prebuilt page is never given it.
+   */
+  onWebsite?: OnWebsite;
+}
+
+const { builder: builderRow, projects: allProjects, isModerator = false } = Astro.props;
+const isPublic = isPublicBuilder(builderRow);
+// Straight after a hide the public page is still served, until the takedown's rebuild lands.
+// The moderator's banner must not call that "not visible to the public".
+const { onWebsite } = Astro.props;
+const hiddenButServed = !isPublic && onWebsite !== undefined && mayStillShow(onWebsite);
+
+const ref = { slug: builderRow.slug } as never;
+const ambassador = ambassadorForBuilder(ref);
+const events = eventsOf(ref);
 const hosted = ambassador ? eventsHostedBy(ambassador.slug) : [];
-const allProjects = builderRow ? await builderProjects(builderRow) : [];
 
 /**
  * Portrait: an uploaded avatar is an absolute URL (rendered as `<img>`); a
@@ -73,205 +77,207 @@ const allProjects = builderRow ? await builderProjects(builderRow) : [];
  * `builderImage()` in `src/server/directory.ts` produces one or the other.
  */
 const uploadedImage =
-  builderRow?.image && /^https?:\/\//.test(builderRow.image) ? builderRow.image : null;
-const portrait = builderRow?.image && !uploadedImage ? asset(builderRow.image) : undefined;
+  builderRow.image && /^https?:\/\//.test(builderRow.image) ? builderRow.image : null;
+const portrait = builderRow.image && !uploadedImage ? asset(builderRow.image) : undefined;
 
 // Everything this person is on the record for, deduplicated across the two
 // routes into the event list: speaking, and hosting as an Ambassador.
 const allEvents = [...new Set([...events, ...hosted])].sort((a, b) => (a.date < b.date ? 1 : -1));
 
-const description = builderRow
-  ? (builderRow.bio ??
-    `${builderRow.name} — ${builderRow.role} in ${cityName(builderRow.citySlug)}.`)
-  : 'Not found.';
+const description =
+  builderRow.bio ?? `${builderRow.name} — ${builderRow.role} in ${cityName(builderRow.citySlug)}.`;
 
 // The practice half of this person's record. Empty until somebody writes one.
-const written = builderRow ? useCasesBy(builderRow.slug) : [];
-const guides = builderRow ? guidesBy(builderRow.slug) : [];
+const written = useCasesBy(builderRow.slug);
+const guides = guidesBy(builderRow.slug);
 
-const url = `${site.url}/builders/${builderRow?.slug ?? ''}/`;
-const crumbs = builderRow
-  ? trail(
-      { name: 'Builders', href: '/builders/' },
-      { name: builderRow.name, href: `/builders/${builderRow.slug}/` },
-    )
-  : undefined;
+const url = `${site.url}/builders/${builderRow.slug}/`;
+const crumbs = trail(
+  { name: 'Builders', href: '/builders/' },
+  { name: builderRow.name, href: `/builders/${builderRow.slug}/` },
+);
 
 /**
  * `ProfilePage` → `Person`. Only what the page renders. The Ambassador title
  * is the job title ONLY when a verified Ambassador record claims this person.
  */
-const schema = builderRow
-  ? profileSchema(
-      {
-        name: builderRow.name,
-        slug: builderRow.slug,
-        city: cityName(builderRow.citySlug),
-        role: ambassador ? ambassador.title : builderRow.role,
-        bio: builderRow.bio,
-        links: undefined,
-        image: uploadedImage ?? undefined,
-      },
-      url,
-    )
-  : [];
+const schema = profileSchema(
+  {
+    name: builderRow.name,
+    slug: builderRow.slug,
+    city: cityName(builderRow.citySlug),
+    role: ambassador ? ambassador.title : builderRow.role,
+    bio: builderRow.bio,
+    links: undefined,
+    image: uploadedImage ?? undefined,
+  },
+  url,
+);
 ---
 
-{
-  !builderRow ? (
-    <Base title="Not found" description="That profile is not part of the index." noindex>
-      <NotFound />
-    </Base>
-  ) : (
-    <Base
-      title={builderRow.name}
-      noindex={!isPublic || builderRow.profileVisibility === 'unlisted'}
-      seoTitle={titles.builder(builderRow.name, cityName(builderRow.citySlug))}
-      description={description}
-      active="/builders"
-      breadcrumbs={crumbs}
-      schema={schema}
-    >
-      {!isPublic && isModerator && (
-        <div class="moderator-banner">RESTRICTED / REMOVED — not visible to the public.</div>
-      )}
+<Base
+  title={builderRow.name}
+  noindex={!isPublic || isModerator || builderRow.profileVisibility === 'unlisted'}
+  seoTitle={titles.builder(builderRow.name, cityName(builderRow.citySlug))}
+  description={description}
+  active="/builders"
+  breadcrumbs={crumbs}
+  schema={schema}
+>
+  {
+    !isPublic && isModerator && (
+      <div class="moderator-banner">
+        {hiddenButServed ? HIDDEN_STAYS : 'RESTRICTED / REMOVED — not visible to the public.'}
+      </div>
+    )
+  }
 
-      <PageIntro title={builderRow.name} size="lg">
-        <div class="who">
-          {uploadedImage ? (
-            <img
-              class="portrait"
-              src={uploadedImage}
-              alt={builderRow.name}
-              width="96"
-              height="96"
-              loading="eager"
-              decoding="async"
-            />
-          ) : portrait ? (
-            <Image
-              class="portrait"
-              src={portrait}
-              alt={builderRow.name}
-              widths={[96, 192]}
-              sizes="96px"
-              loading="eager"
-              decoding="async"
-            />
-          ) : (
-            <span
-              class:list={['portrait', 'initials', { 'is-verified': ambassador }]}
-              aria-hidden="true"
-            >
-              {initials(builderRow.name)}
-            </span>
-          )}
-          <p>
-            {builderRow.role}
-            {' · '}
-            <a href={`/cities/${builderRow.citySlug}/`}>{cityName(builderRow.citySlug)}</a>
-          </p>
-        </div>
-        {builderRow.bio && <p>{builderRow.bio}</p>}
-        {(ambassador || builderRow.roles.some((role) => role !== 'ambassador')) && (
-          <p class="roles">
-            {ambassador ? <span class="chip chip-verified">{ambassador.title}</span> : null}
-            {(builderRow.roles as string[])
-              .filter((role) => role !== 'ambassador')
-              .map((role) => (
-                <span class="chip chip-role">{formatName(role)}</span>
-              ))}
-          </p>
-        )}
-        {ambassador && (
-          <p class="intro-links">
-            <a class="btn btn-sm" href={`/ambassadors/${ambassador.slug}/`}>
-              Ambassador page <span aria-hidden="true">→</span>
-            </a>
-          </p>
-        )}
-      </PageIntro>
-
-      {/* Projects, events, practice and the claim share the paper ground: one Section, in parts. */}
-      <Section id="profile">
-        {allProjects.length > 0 && (
-          <section id="projects" class="part" aria-labelledby="projects-heading">
-            <div class="section-head">
-              <h2 id="projects-heading">Projects</h2>
-            </div>
-            <ProjectGrid items={allProjects.map((project) => cardProps(project))} />
-          </section>
-        )}
-
-        {allEvents.length > 0 && (
-          <section id="events" class="part" aria-labelledby="events-heading">
-            <div class="section-head">
-              <h2 id="events-heading">Events</h2>
-            </div>
-            <EventRecord events={allEvents} />
-          </section>
-        )}
-
-        {(written.length > 0 || guides.length > 0) && (
-          <section id="practice" class="part" aria-labelledby="practice-heading">
-            <div class="section-head">
-              <h2 id="practice-heading">Practice</h2>
-            </div>
-            <ul class="rows">
-              {written.map((useCase) => (
-                <li>
-                  <a class="row row-text" href={`/use-cases/${useCase.slug}/`}>
-                    <span class="row-body">
-                      <span class="row-title">{useCase.title}</span>
-                      <span class="row-meta">{useCase.summary}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-              {guides.map((guide) => (
-                <li>
-                  <a class="row row-text" href={`/guides/${guide.slug}/`}>
-                    <span class="row-body">
-                      <span class="row-title">{guide.title}</span>
-                      <span class="row-meta">{guide.standfirst}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <div id="claim" class="part">
-          <ClaimProfile
-            slug={builderRow.slug}
-            name={builderRow.name}
-            owned={Boolean(builderRow.ownerMemberId)}
+  <PageIntro title={builderRow.name} size="lg">
+    <div class="who">
+      {
+        uploadedImage ? (
+          <img
+            class="portrait"
+            src={uploadedImage}
+            alt={builderRow.name}
+            width="96"
+            height="96"
+            loading="eager"
+            decoding="async"
           />
-          <div class="foot" id="back">
-            <a class="link" href="/builders/">
-              All builders <span aria-hidden="true">→</span>
-            </a>
-            {/* The report form needs its script, so without JS it is not rendered. */}
-            <div class="js-only">
-              <ReportModal
-                client:visible={{ rootMargin: '600px' }}
-                entityType="builder"
-                entityId={builderRow.id}
-              />
-            </div>
+        ) : portrait ? (
+          <Image
+            class="portrait"
+            src={portrait}
+            alt={builderRow.name}
+            widths={[96, 192]}
+            sizes="96px"
+            loading="eager"
+            decoding="async"
+          />
+        ) : (
+          <span
+            class:list={['portrait', 'initials', { 'is-verified': ambassador }]}
+            aria-hidden="true"
+          >
+            {initials(builderRow.name)}
+          </span>
+        )
+      }
+      <p>
+        {builderRow.role}
+        {' · '}
+        <a href={`/cities/${builderRow.citySlug}/`}>{cityName(builderRow.citySlug)}</a>
+      </p>
+    </div>
+    {builderRow.bio && <p>{builderRow.bio}</p>}
+    {
+      (ambassador || builderRow.roles.some((role) => role !== 'ambassador')) && (
+        <p class="roles">
+          {ambassador ? <span class="chip chip-verified">{ambassador.title}</span> : null}
+          {(builderRow.roles as string[])
+            .filter((role) => role !== 'ambassador')
+            .map((role) => (
+              <span class="chip chip-role">{formatName(role)}</span>
+            ))}
+        </p>
+      )
+    }
+    {
+      ambassador && (
+        <p class="intro-links">
+          <a class="btn btn-sm" href={`/ambassadors/${ambassador.slug}/`}>
+            Ambassador page <span aria-hidden="true">→</span>
+          </a>
+        </p>
+      )
+    }
+  </PageIntro>
+
+  {/* Projects, events, practice and the claim share the paper ground: one Section, in parts. */}
+  <Section id="profile">
+    {
+      allProjects.length > 0 && (
+        <section id="projects" class="part" aria-labelledby="projects-heading">
+          <div class="section-head">
+            <h2 id="projects-heading">Projects</h2>
           </div>
-          <ModeratorControls
-            entityType="builders"
+          <ProjectGrid items={allProjects.map((project) => cardProps(project))} />
+        </section>
+      )
+    }
+
+    {
+      allEvents.length > 0 && (
+        <section id="events" class="part" aria-labelledby="events-heading">
+          <div class="section-head">
+            <h2 id="events-heading">Events</h2>
+          </div>
+          <EventRecord events={allEvents} />
+        </section>
+      )
+    }
+
+    {
+      (written.length > 0 || guides.length > 0) && (
+        <section id="practice" class="part" aria-labelledby="practice-heading">
+          <div class="section-head">
+            <h2 id="practice-heading">Practice</h2>
+          </div>
+          <ul class="rows">
+            {written.map((useCase) => (
+              <li>
+                <a class="row row-text" href={`/use-cases/${useCase.slug}/`}>
+                  <span class="row-body">
+                    <span class="row-title">{useCase.title}</span>
+                    <span class="row-meta">{useCase.summary}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+            {guides.map((guide) => (
+              <li>
+                <a class="row row-text" href={`/guides/${guide.slug}/`}>
+                  <span class="row-body">
+                    <span class="row-title">{guide.title}</span>
+                    <span class="row-meta">{guide.standfirst}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    <div id="claim" class="part">
+      <ClaimProfile
+        slug={builderRow.slug}
+        name={builderRow.name}
+        owned={Boolean(builderRow.ownerMemberId)}
+      />
+      <div class="foot" id="back">
+        <a class="link" href="/builders/">
+          All builders <span aria-hidden="true">→</span>
+        </a>
+        {/* The report form needs its script, so without JS it is not rendered. */}
+        <div class="js-only">
+          <ReportModal
+            client:visible={{ rootMargin: '600px' }}
+            entityType="builder"
             entityId={builderRow.id}
-            initialState={builderRow.moderationState}
-            isModerator={isModerator}
           />
         </div>
-      </Section>
-    </Base>
-  )
-}
+      </div>
+      <ModeratorControls
+        entityType="builders"
+        entityId={builderRow.id}
+        initialState={builderRow.moderationState}
+        isModerator={isModerator}
+      />
+    </div>
+  </Section>
+</Base>
 
 <style>
   .moderator-banner {

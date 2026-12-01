@@ -1,12 +1,8 @@
 ---
-import { publicCache } from '@/server/http/cache';
-import { loadLiveRecords } from '@/server/directory';
-import { RecordSelectors } from '@/data/selectors';
-export const prerender = false;
-const _rs = await loadLiveRecords();
-const selectors = new RecordSelectors(_rs);
+import { getStatic } from '@/data';
 
-publicCache(Astro);
+// Built ahead of time from the prebuild's snapshot: no request reaches the database.
+const selectors = getStatic();
 
 import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';

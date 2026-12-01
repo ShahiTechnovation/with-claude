@@ -37,6 +37,8 @@ import { z } from 'zod';
 import * as schema from '../../../db/schema';
 import { SELECTABLE_ROLES } from '../../lib/roles';
 import type { Member } from '../auth/member';
+import { isPublicBuilder } from '../directory';
+import { requestRebuild, type RebuildOutcome } from '../rebuild';
 import { checkUsernameAvailable } from './username';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -243,7 +245,9 @@ export type ProfilePatch = z.infer<typeof profilePatchSchema>;
  * decision in Phase A where being wrong means somebody editing a record that
  * is not theirs.
  */
-export function sanitiseProfileInput(patch: ProfilePatch): Partial<Pick<ProfilePatch, UserOwnedField>> {
+export function sanitiseProfileInput(
+  patch: ProfilePatch,
+): Partial<Pick<ProfilePatch, UserOwnedField>> {
   const out: Partial<Pick<ProfilePatch, UserOwnedField>> = {};
   for (const field of USER_OWNED_FIELDS) {
     const value = patch[field];
@@ -291,7 +295,12 @@ export async function readProfile(memberId: string, db: AnyDatabase): Promise<Pr
 }
 
 export type UpdateResult =
-  | { ok: true; profile: ProfileRow }
+  | {
+      ok: true;
+      profile: ProfileRow;
+      /** What the rebuild limiter did, when this changed what the public sees. */
+      rebuild?: RebuildOutcome;
+    }
   | { ok: false; status: 400 | 409 | 422; error: string; field?: string };
 
 /**
@@ -307,6 +316,8 @@ export async function updateProfile(
   member: Member,
   patch: ProfilePatch,
   db: AnyDatabase,
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
 ): Promise<UpdateResult> {
   const fields = sanitiseProfileInput(patch);
 
@@ -368,7 +379,12 @@ export async function updateProfile(
           ),
         );
       if (!media) {
-        return { ok: false, status: 422, error: 'Choose a portrait you uploaded.', field: 'avatarMediaId' };
+        return {
+          ok: false,
+          status: 422,
+          error: 'Choose a portrait you uploaded.',
+          field: 'avatarMediaId',
+        };
       }
       avatarMediaId = media.id;
     }
@@ -383,6 +399,9 @@ export async function updateProfile(
     return { ok: false, status: 400, error: 'Nothing to change.' };
   }
 
+  // Read before the write, for the one field below that is public without a publish.
+  const before = fields.visibility === undefined ? null : await readProfile(member.id, db);
+
   const [row] = await db
     .update(schema.memberProfiles)
     .set({
@@ -396,6 +415,32 @@ export async function updateProfile(
     .returning();
 
   if (!row) return { ok: false, status: 409, error: 'No profile to update.' };
+
+  /**
+   * Everything else here reaches the public only when the member publishes
+   * (`publishProfile`, which asks for its own rebuild). `visibility` is the
+   * exception: the public reader takes it straight from this row, through
+   * the builder the member owns, so listing or unlisting changes the builders
+   * index, the search and the sitemap. The pages are built ahead of time, so
+   * ask for a rebuild: only when the value really changed (the editor sends
+   * it on every save), and only when the member owns a public builder for it
+   * to change. That is a profile they published, or one they claimed and have
+   * not published since.
+   */
+  if (before && before.visibility !== row.visibility) {
+    const [owned] = await db
+      .select({
+        status: schema.builders.status,
+        moderationState: schema.builders.moderationState,
+        deletedAt: schema.builders.deletedAt,
+      })
+      .from(schema.builders)
+      .where(eq(schema.builders.ownerMemberId, member.id));
+    if (owned && isPublicBuilder(owned)) {
+      const asked = await rebuild({ member: member.id }, { db });
+      return { ok: true, profile: row as ProfileRow, rebuild: asked };
+    }
+  }
   return { ok: true, profile: row as ProfileRow };
 }
 
@@ -422,8 +467,7 @@ export interface PublishOutcome {
 }
 
 export type PublishResult =
-  | { ok: true; outcome: PublishOutcome }
-  | { ok: false; status: 403 | 409 | 422; error: string };
+  { ok: true; outcome: PublishOutcome } | { ok: false; status: 403 | 409 | 422; error: string };
 
 /**
  * Build the update for a builder row from a profile.
@@ -446,7 +490,9 @@ export function projectToBuilder(
 
   // A profile the member created is theirs to name. A claimed one is not.
   if (source === 'user') {
-    const name = profile.displayName?.trim() || [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim();
+    const name =
+      profile.displayName?.trim() ||
+      [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim();
     if (name) projected.name = name;
     if (profile.cityId) projected.cityId = profile.cityId;
   }
@@ -464,10 +510,7 @@ export const projectedColumns = PROJECTED_COLUMNS;
  * database module into a page — see `src/server/http/page-guard.ts` for why
  * that boundary is worth keeping even for an on-demand route.
  */
-export async function citySlugFor(
-  cityId: string | null,
-  db: AnyDatabase,
-): Promise<string> {
+export async function citySlugFor(cityId: string | null, db: AnyDatabase): Promise<string> {
   if (!cityId) return '';
   const [row] = await db
     .select({ slug: schema.cities.slug })
@@ -476,12 +519,29 @@ export async function citySlugFor(
   return row?.slug ?? '';
 }
 
-export async function getBuilderSlug(memberId: string, db: AnyDatabase): Promise<string | null> {
+/**
+ * The builder row a member owns: its public address, when it last changed,
+ * and whether it is public at all. The account pages compare the first two
+ * with what the website was built from (`builderOnWebsite` in
+ * `src/server/public/pages.ts`). `isPublic` is false for a profile moderators
+ * hold: no rebuild will put that one on the website, so the pages must not
+ * say one will.
+ */
+export async function ownBuilder(
+  memberId: string,
+  db: AnyDatabase,
+): Promise<{ slug: string; updatedAt: Date | null; isPublic: boolean } | null> {
   const [row] = await db
-    .select({ slug: schema.builders.slug })
+    .select({
+      slug: schema.builders.slug,
+      updatedAt: schema.builders.updatedAt,
+      status: schema.builders.status,
+      moderationState: schema.builders.moderationState,
+      deletedAt: schema.builders.deletedAt,
+    })
     .from(schema.builders)
     .where(eq(schema.builders.ownerMemberId, memberId));
-  return row?.slug ?? null;
+  return row ? { slug: row.slug, updatedAt: row.updatedAt, isPublic: isPublicBuilder(row) } : null;
 }
 
 /** The URL of a member's own portrait media row, for their editor. */

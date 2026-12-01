@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /me/
+Disallow: /api/
+Disallow: /_image
 
 Sitemap: https://www.withclaude.in/sitemap.xml

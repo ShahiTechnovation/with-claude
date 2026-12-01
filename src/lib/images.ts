@@ -17,22 +17,12 @@ const registry = new Map<string, ImageMetadata>(
   Object.entries(modules).map(([path, mod]) => [path.replace('/src/assets/', ''), mod.default]),
 );
 
-/** Resolve a data-layer image key. Returns undefined for a missing asset. */
+/**
+ * Resolve a data-layer image key. Returns undefined for a missing asset, and
+ * the caller leaves that picture out: there is no resolver that throws, because
+ * one photo the database lists and the bundle lacks must not fail a build.
+ */
 export function asset(key: string | undefined): ImageMetadata | undefined {
   if (!key) return undefined;
   return registry.get(key);
-}
-
-/**
- * Resolve, or throw. Use where a missing image is a build error rather than a
- * gracefully-empty slot.
- */
-export function requireAsset(key: string): ImageMetadata {
-  const found = registry.get(key);
-  if (!found) {
-    throw new Error(
-      `Unknown image "${key}". Expected a file at src/assets/${key}. Known: ${[...registry.keys()].join(', ')}`,
-    );
-  }
-  return found;
 }

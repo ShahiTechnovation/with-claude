@@ -14,8 +14,29 @@
  * What the editor offers follows the caller's role (owner / collaborator /
  * contributor) as the SERVER resolved it; the server enforces the same matrix
  * on every request regardless of what is offered here.
+ *
+ * The public page is built ahead of time, so a save, a publish and an archive
+ * reach the website at its next update, not at once. What the editor says
+ * about that, and whether it offers a link to the page, follows `onWebsite`
+ * (what this deployment's pages hold) and each route's `websiteUpdate` answer. The
+ * sentences are in `src/lib/website-update.ts`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  afterChange,
+  hasPage,
+  isLive,
+  mayStillShow,
+  pending,
+  saidArchived,
+  saidEdited,
+  saidPublished,
+  STAYS,
+  staysLine,
+  UPDATING,
+  type OnWebsite,
+  type WebsiteUpdate,
+} from '@/lib/website-update';
 import { useAccount } from './account-context';
 import { IMAGE_ACCEPT, IMAGE_HINT, uploadImage, UploadProblem } from './upload-image';
 
@@ -40,6 +61,8 @@ export interface ProjectEditorData {
   moderationState?: string;
   role?: Role;
   contentAuthority?: string;
+  /** What this deployment's pages show of the project, as the page was loaded. */
+  onWebsite?: OnWebsite;
 }
 
 interface CityOption {
@@ -103,7 +126,6 @@ type Notice = {
   tone: 'success' | 'error' | 'info';
   text: string;
   signIn?: boolean;
-  link?: string;
 } | null;
 
 const STATUS_LABEL: Record<string, string> = {
@@ -111,6 +133,18 @@ const STATUS_LABEL: Record<string, string> = {
   published: 'Published',
   archived: 'Archived — not public',
 };
+
+/**
+ * The status badge. "Not public" is said only when it is true of the website:
+ * an archived project whose page may still be showing, and a draft whose old
+ * page is still there, read "Archived" and "Draft" alone, and the line under
+ * the badge says the page stays until the next update.
+ */
+function statusLabel(status: string, site: OnWebsite): string {
+  if (status === 'archived' && mayStillShow(site)) return 'Archived';
+  if (status === 'draft' && hasPage(site)) return 'Draft';
+  return STATUS_LABEL[status] ?? status;
+}
 
 export default function ProjectEditor({ initialData = {} }: { initialData?: ProjectEditorData }) {
   const account = useAccount();
@@ -122,6 +156,7 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
   const [id, setId] = useState(initialData.id);
   const [slug, setSlug] = useState(initialData.slug);
   const [status, setStatus] = useState(initialData.publicationStatus ?? 'draft');
+  const [site, setSite] = useState<OnWebsite>(initialData.onWebsite ?? 'absent');
   const [saved, setSaved] = useState<Fields>(() => fieldsFrom(initialData));
   const [form, setForm] = useState<Fields>(() => fieldsFrom(initialData));
   const [coverUrl, setCoverUrl] = useState(initialData.coverUrl ?? null);
@@ -147,6 +182,8 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
   const held = ['restricted', 'removed', 'archived'].includes(
     initialData.moderationState ?? 'clean',
   );
+  // Published and not held by moderators: what the next build of the website shows.
+  const publicNow = status === 'published' && !held;
 
   useEffect(() => {
     let cancelled = false;
@@ -212,8 +249,11 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
     return { tone: 'error', text: body.error ?? 'That did not work. Try again.' };
   };
 
-  /** Create the draft if needed, then save every field. Returns the id. */
-  const save = async (): Promise<string | null> => {
+  /**
+   * Create the draft if needed, then save every field. Returns the id, and `update` when the
+   * save changed a public project: when the change will show.
+   */
+  const save = async (): Promise<{ id: string; update?: WebsiteUpdate } | null> => {
     let projectId = id;
     if (!projectId) {
       if (form.title.trim().length < 2) {
@@ -257,8 +297,13 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
       setNotice(await failure(response));
       return null;
     }
+    const { websiteUpdate: update } = (await response.json().catch(() => ({}))) as {
+      websiteUpdate?: WebsiteUpdate;
+    };
     setSaved(form);
-    return projectId;
+    // The page, if there is one, now shows an earlier version.
+    if (update) setSite(afterChange);
+    return { id: projectId, update };
   };
 
   const run = async (kind: NonNullable<typeof busy>, work: () => Promise<void>) => {
@@ -279,22 +324,25 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
 
   const onSave = () =>
     run('save', async () => {
-      if (await save()) {
-        setNotice({
-          tone: 'success',
-          text:
-            status === 'published'
-              ? 'Saved. The public page shows these changes now.'
+      const done = await save();
+      if (!done) return;
+      setNotice({
+        tone: 'success',
+        text: done.update
+          ? saidEdited(done.update)
+          : status === 'published'
+            ? 'Saved.'
+            : hasPage(site)
+              ? 'Draft saved.'
               : 'Draft saved. Nothing is public yet.',
-        });
-      }
+      });
     });
 
   const onPublish = () =>
     run('publish', async () => {
-      const projectId = await save();
-      if (!projectId) return;
-      const response = await call(`/api/projects/${projectId}/publish/`, {
+      const done = await save();
+      if (!done) return;
+      const response = await call(`/api/projects/${done.id}/publish/`, {
         method: 'POST',
         body: '{}',
       });
@@ -302,14 +350,12 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
         setNotice(await failure(response));
         return;
       }
-      const body = (await response.json()) as { slug: string; url: string };
+      const body = (await response.json()) as { slug: string; websiteUpdate?: WebsiteUpdate };
       setSlug(body.slug);
       setStatus('published');
-      setNotice({
-        tone: 'success',
-        text: 'Published. It is on the projects archive now.',
-        link: body.url,
-      });
+      setSite(afterChange);
+      // No link: the page is built at the website's next update, and does not exist until then.
+      setNotice({ tone: 'success', text: saidPublished(body.websiteUpdate ?? 'later') });
     });
 
   const onTransition = (action: 'archive' | 'restore') =>
@@ -318,7 +364,9 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
       if (
         action === 'archive' &&
         !window.confirm(
-          'Archive this project? It will be taken off the website. You can restore it later.',
+          publicNow || hasPage(site)
+            ? `Archive this project? ${STAYS} You can restore it later.`
+            : 'Archive this project? You can restore it later.',
         )
       ) {
         return;
@@ -328,13 +376,18 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
         setNotice(await failure(response));
         return;
       }
-      const body = (await response.json()) as { status: string };
+      const body = (await response.json()) as { status: string; websiteUpdate?: WebsiteUpdate };
       setStatus(body.status);
+      // It was public a moment ago. Whatever this page knew when it loaded, its page may have
+      // been built since, so it may still be showing.
+      if (body.websiteUpdate) setSite((on) => (on === 'absent' ? 'unknown' : on));
       setNotice({
         tone: 'success',
         text:
           action === 'archive'
-            ? 'Archived. It is no longer on the website.'
+            ? body.websiteUpdate
+              ? saidArchived(body.websiteUpdate)
+              : 'Archived.'
             : 'Restored as a draft. Publish it again when ready.',
       });
     });
@@ -367,7 +420,7 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
   const sessionGone = account.state.status === 'signed-out';
   const cityListFailed = cities !== null && cities.length === 0;
   const disabled = busy !== null || !editable || sessionGone;
-  const publicUrl = status === 'published' && slug ? `/projects/${slug}/` : null;
+  const publicUrl = slug ? `/projects/${slug}/` : null;
 
   const field = (
     key: keyof Fields | 'cityId',
@@ -416,16 +469,27 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
         <div className="panel-head">
           <h2>Status</h2>
           <span className={`status-badge status-badge--${held ? 'held' : status}`}>
-            {held ? 'Held by moderators' : (STATUS_LABEL[status] ?? status)}
+            {held ? 'Held by moderators' : statusLabel(status, site)}
           </span>
         </div>
         <p className="panel-hint">
-          {publicUrl ? (
-            <>
-              Live at <a href={publicUrl}>{publicUrl}</a>. Saved edits appear there straight away.
-            </>
+          {publicNow ? (
+            isLive(site) && publicUrl ? (
+              <>
+                Live at <a href={publicUrl}>{publicUrl}</a>. Saved edits appear there after the
+                website&apos;s next update.
+              </>
+            ) : (
+              [`${UPDATING}.`, pending(site)].filter(Boolean).join(' ')
+            )
           ) : status === 'archived' ? (
-            'Archived projects are not on the website. Restore to bring it back as a draft.'
+            mayStillShow(site) ? (
+              `Archived. ${staysLine(held)} Restore to bring it back as a draft.`
+            ) : (
+              'Archived projects are not on the website. Restore to bring it back as a draft.'
+            )
+          ) : status === 'published' ? null : hasPage(site) ? (
+            staysLine(held)
           ) : (
             'Drafts are visible only to you and your collaborators.'
           )}
@@ -439,8 +503,10 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
         )}
         {held && (
           <div className="notice notice--error" style={{ marginTop: 'var(--s-4)' }}>
-            Moderators have taken this project off the website. You can still edit it; publishing is
-            paused until they review it.
+            {mayStillShow(site)
+              ? `Moderators are taking this project off the website. ${STAYS}`
+              : 'Moderators have taken this project off the website.'}{' '}
+            You can still edit it; publishing is paused until they review it.
           </div>
         )}
         {sessionGone && (
@@ -711,7 +777,7 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
           >
             {busy === 'save' ? 'Saving…' : !id ? 'Save draft' : dirty ? 'Save changes' : 'Saved'}
           </button>
-          {publicUrl && (
+          {publicNow && publicUrl && hasPage(site) && (
             <a className="button button--quiet" href={publicUrl}>
               View public page
             </a>
@@ -745,7 +811,7 @@ export default function ProjectEditor({ initialData = {} }: { initialData?: Proj
             className={`notice notice--${notice.tone}`}
             role={notice.tone === 'error' ? 'alert' : 'status'}
           >
-            {notice.text} {notice.link && <a href={notice.link}>View it</a>}
+            {notice.text}{' '}
             {notice.signIn && (
               <button type="button" className="button button--quiet" onClick={account.signIn}>
                 Sign in

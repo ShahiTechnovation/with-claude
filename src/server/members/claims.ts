@@ -43,6 +43,7 @@ import type { User } from '@privy-io/node/resources';
 import { isUniqueViolation } from '../../../db/errors';
 import * as schema from '../../../db/schema';
 import type { Member } from '../auth/member';
+import { requestRebuild } from '../rebuild';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -209,10 +210,7 @@ export type ClaimDecision =
  * which is private, and matching against it needs a different query and a
  * different consent argument — see `emailProofAvailable()`.
  */
-export function decideClaim(
-  accounts: VerifiedAccounts,
-  evidence: ClaimEvidence,
-): ClaimDecision {
+export function decideClaim(accounts: VerifiedAccounts, evidence: ClaimEvidence): ClaimDecision {
   for (const link of evidence.links) {
     const github = githubHandleOf(link.url);
     if (github && accounts.githubUsernames.includes(github)) {
@@ -271,6 +269,8 @@ export async function attemptClaim(
   builderSlug: string,
   privyUser: User,
   db: AnyDatabase,
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
 ): Promise<ClaimResult> {
   if (member.status !== 'active') {
     return { ok: false, status: 403, error: 'This account cannot claim a profile.' };
@@ -393,6 +393,17 @@ export async function attemptClaim(
 
       return claim.id;
     });
+
+    /**
+     * The profile has an owner now, so its public page changes: the "Is this
+     * you?" control goes, and the owner's listed/unlisted choice starts to
+     * apply to it. The page is built ahead of time, so ask for a rebuild. An
+     * ordinary one, never urgent, counted against this member's share of the
+     * day; a member can own one profile, so it cannot be repeated either. A
+     * claim that is only waiting for a moderator changes nothing public and
+     * asks for none.
+     */
+    await rebuild({ member: member.id }, { db });
 
     return {
       ok: true,

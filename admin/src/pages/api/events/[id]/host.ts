@@ -16,6 +16,7 @@
 import type { APIRoute } from 'astro';
 import { assertSameOrigin } from '@/server/session';
 import { correctEventHost } from '@/server/ambassadors';
+import { savedQuery } from '@/server/publishing';
 import type { EventHostRole } from '../../../../../../src/server/events/hosts';
 
 export const prerender = false;
@@ -54,8 +55,9 @@ export const POST: APIRoute = async ({ request, params, locals }) => {
   return new Response(null, {
     status: 303,
     headers: {
+      // On success, what the rebuild limiter did: the correction shows on the site after a rebuild.
       Location: result.ok
-        ? '/attribution?saved=1'
+        ? `/attribution${savedQuery(result)}`
         : `/attribution?error=${encodeURIComponent(result.error)}`,
       'Cache-Control': 'no-store',
     },

@@ -4,7 +4,14 @@
  * on an isolated database, signed in with a locally minted token cookie.
  *
  * What it proves: the editors mount beneath the single provider, save drafts,
- * clear fields, publish, and that the results appear on the public pages.
+ * clear fields and publish, and that they say what is true of the website
+ * afterwards. The public pages are built ahead of time, so the server answers
+ * from the snapshot it took when it started: a record published during this
+ * run has no page yet, the editor says "Updating" and offers no link, and its
+ * address answers 404. "Is it on the site" is asked of `nextBuild()`: the
+ * snapshot a build started now would take of the database (set DATABASE_URL
+ * to the same loopback database the server uses; without it those checks are
+ * skipped and said so).
  * What it does NOT prove: Privy's real login UI and production cookies. Start
  * the server with the test app id for the client too, so the provider runs in
  * its degraded mode and requests carry the cookie only. With the real
@@ -12,11 +19,15 @@
  *
  *   PRIVY_APP_ID=wc-local-test PUBLIC_PRIVY_APP_ID=wc-local-test \
  *     PRIVY_VERIFICATION_KEY="$(cat .dev-auth/public.pem)" npx astro dev --port 4322 --host 127.0.0.1
- *   BASE=http://127.0.0.1:4322 CHROME_PATH=… node scripts/dev/browser-journey.mjs
+ *   BASE=http://127.0.0.1:4322 DATABASE_URL=postgresql://…local… CHROME_PATH=… \
+ *     node scripts/dev/browser-journey.mjs
  */
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:4321';
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) {
@@ -25,6 +36,30 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) {
 }
 const OUT = process.env.OUT ?? 'shots/journey';
 await mkdir(OUT, { recursive: true });
+// Only a loopback database is ever read here, and only by the prebuild's own SELECTs.
+const DB = /@(127\.0\.0\.1|localhost)[:/]/.test(process.env.DATABASE_URL ?? '')
+  ? process.env.DATABASE_URL
+  : '';
+
+/** The prebuild's snapshot of the database as it is now: what the next build would render. */
+function nextBuild() {
+  const dir = mkdtempSync(join(tmpdir(), 'wc-browser-journey-'));
+  try {
+    execFileSync('npx', ['tsx', 'db/snapshot.ts'], {
+      env: {
+        ...process.env,
+        DATA_SOURCE: 'db',
+        DATABASE_URL: DB,
+        DATABASE_URL_READONLY: '',
+        SNAPSHOT_DIR: dir,
+      },
+      stdio: 'pipe',
+    });
+    return JSON.parse(readFileSync(join(dir, 'dataset.json'), 'utf8'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const run = Date.now().toString(36);
 const token = execFileSync(
@@ -98,10 +133,42 @@ await page.click('button.button--primary:has-text("Publish profile")');
 await page.waitForSelector('.notice--success:has-text("Published")', { timeout: 15_000 });
 check('publish shows success', true);
 const slug = `browser${run}`.slice(0, 24);
+// Published in the database, and on the website after its next update: the editor says so,
+// and offers no link to a page this server was not built with.
+const profileNotice = (await page.textContent('.notice--success')) ?? '';
+check(
+  'the notice says the profile will be on the website after its next update',
+  profileNotice.includes('It will be on the website after its next update'),
+  profileNotice,
+);
+const profileStatus = (await page.textContent('.profile-editor .panel')) ?? '';
+check(
+  'the status reads "Updating", not "Live"',
+  profileStatus.includes('Updating') && !profileStatus.includes('Live'),
+  profileStatus.slice(0, 160),
+);
+check(
+  'no link to the public profile is offered yet',
+  (await page.locator(`.profile-editor a[href="/builders/${slug}/"]`).count()) === 0,
+);
+await page.screenshot({ path: `${OUT}/profile-published.png`, fullPage: true });
 const pub = await page.goto(`${BASE}/builders/${slug}/`);
-check('public builder page exists', pub?.status() === 200, String(pub?.status()));
-check('public page shows the bio', (await page.content()).includes('Written in a real browser.'));
-await page.screenshot({ path: `${OUT}/builder-public.png`, fullPage: true });
+check(
+  'the page is not on this server yet: a publish shows after a rebuild (404)',
+  pub?.status() === 404,
+  String(pub?.status()),
+);
+if (DB) {
+  const built = nextBuild().directory.builders[slug];
+  check('the next build has the builder page', Boolean(built), 'no page in the snapshot');
+  check(
+    'and it shows the bio',
+    built?.builder.bio === 'Written in a real browser.',
+    String(built?.builder.bio),
+  );
+} else {
+  console.log('SKIP  the next build has the builder page (set DATABASE_URL to check)');
+}
 
 // ── project ────────────────────────────────────────────────────────────
 await page.goto(`${BASE}/me/projects/new/`);
@@ -125,18 +192,50 @@ await page.fill('#pj-tags', 'Playwright, Claude Code');
 await page.click('button.button--primary:has-text("Publish")');
 await page.waitForSelector('.notice--success:has-text("Published")', { timeout: 15_000 });
 check('project publishes from the editor', true);
-const link = await page.getAttribute('.notice--success a', 'href');
-const detail = await page.goto(`${BASE}${link}`);
-check('public project page exists', detail?.status() === 200, `${link} ${detail?.status()}`);
-const html = await page.content();
-check('project page credits the builder', html.includes('Browser Builder'));
+// The same as the profile: a sentence about the next update, "Updating", and no link.
+const projectNotice = (await page.textContent('.notice--success')) ?? '';
 check(
-  'project page shows its tile and no cover art',
-  (await page.locator('.pd-head .pd-icon').count()) === 1 &&
-    (await page.locator('.pd-head img').count()) === 0,
+  'the notice says the project will be on the website after its next update',
+  projectNotice.includes('It will be on the website after its next update'),
+  projectNotice,
 );
-check('project page shows the tagline', html.includes('Made in a real browser session.'));
-await page.screenshot({ path: `${OUT}/project-public.png`, fullPage: true });
+check(
+  'the notice offers no link: the page does not exist yet',
+  (await page.locator('.notice--success a').count()) === 0,
+);
+const projectStatus = (await page.textContent('.project-editor .panel')) ?? '';
+check(
+  'the status reads "Updating", not "Live at"',
+  projectStatus.includes('Updating') && !projectStatus.includes('Live at'),
+  projectStatus.slice(0, 160),
+);
+check(
+  'no "View public page" is offered yet',
+  (await page.locator('.project-editor a:has-text("View public page")').count()) === 0,
+);
+await page.screenshot({ path: `${OUT}/project-published.png`, fullPage: true });
+if (DB) {
+  const build = nextBuild();
+  const built = Object.values(build.directory.projects).find(
+    (entry) => entry.project.title === `Browser Project ${run}`,
+  )?.project;
+  check('the next build has the project page', built?.isPublic === true, 'no page in the snapshot');
+  const there = await page.goto(`${BASE}/projects/${built?.slug}/`);
+  check('and this server does not, yet (404)', there?.status() === 404, String(there?.status()));
+  check(
+    'the project credits the builder',
+    built?.credits.some((credit) => credit.name === 'Browser Builder') === true,
+    JSON.stringify(built?.credits),
+  );
+  check('the project has no cover art', !built?.image, String(built?.image));
+  check(
+    'the project shows the tagline',
+    built?.summary === 'Made in a real browser session.',
+    String(built?.summary),
+  );
+} else {
+  console.log('SKIP  the next build has the project page (set DATABASE_URL to check)');
+}
 
 check('no uncaught page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
 await browser.close();

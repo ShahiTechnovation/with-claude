@@ -13,7 +13,7 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { pooledDb } from '../../../../../db/pool';
 import { guardMutation, json } from '@/server/http/guard';
-import { moderateProject } from '@/server/moderation';
+import { moderateProject, takedownAnswer } from '@/server/moderation';
 
 export const prerender = false;
 
@@ -37,7 +37,12 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   try {
     const result = await moderateProject(id, body.action, member.id, db);
     if (!result.ok) return json({ error: result.error }, result.status);
-    return json({ success: true, moderationState: result.to }, 200);
+    // The state is saved whatever the rebuild did. For a takedown, `websiteTold` says whether
+    // one was started, so the controls can say when the page will stay up (`takedownAnswer`).
+    return json(
+      { success: true, moderationState: result.to, ...takedownAnswer(body.action, result) },
+      200,
+    );
   } catch (error) {
     console.error('[moderation.projects] failed', error instanceof Error ? error.message : error);
     return json({ error: 'internal_error' }, 500);

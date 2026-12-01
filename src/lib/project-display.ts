@@ -264,6 +264,8 @@ export interface CardProps {
   size?: 'md' | 'lg';
   /** Default 'h3'. */
   level?: 'h2' | 'h3' | 'h4';
+  /** `data-*` attributes for the card's element: what /projects/ filters by (`cardAttributes`). */
+  data?: Record<`data-${string}`, string>;
 }
 
 /**
@@ -315,7 +317,7 @@ export function cardProps(
     repoUrl?: string;
     videoUrl?: string;
   },
-  extra: Pick<CardProps, 'size' | 'level'> = {},
+  extra: Pick<CardProps, 'size' | 'level' | 'data'> = {},
 ): CardProps {
   const team = p.team?.trim();
   return {

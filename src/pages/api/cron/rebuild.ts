@@ -15,11 +15,13 @@
  *
  * WHAT THIS DOES.
  *
- * Vercel Cron calls this route once a night. It POSTs to a deploy hook, which
- * starts an ordinary production deployment — the same build a `git push`
+ * Vercel Cron calls this route once a night. It asks for a rebuild through
+ * `requestRebuild()` (`src/server/rebuild.ts`), which POSTs to a deploy hook
+ * and starts an ordinary production deployment — the same build a `git push`
  * would trigger, from the same commit. There is no server left running and
  * nothing about the site becomes dynamic; a static site is rebuilt on a
- * schedule, which is exactly what it needs.
+ * schedule, which is exactly what it needs. It is also the build every change
+ * the limiter held back during the day rides at the latest.
  *
  * 04:00 IST is 22:30 UTC the previous day. It is chosen for being the quietest
  * hour in the only timezone this community is in: nobody is looking at the
@@ -32,6 +34,7 @@
  */
 import type { APIRoute } from 'astro';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
+import { requestRebuild } from '@/server/rebuild';
 
 export const prerender = false;
 
@@ -56,23 +59,21 @@ async function trigger(request: Request): Promise<Response> {
     return json({ error: 'Not authorised.' }, 401);
   }
 
-  const hook = process.env.VERCEL_DEPLOY_HOOK_URL;
-  if (!hook) {
-    console.error('[cron/rebuild] VERCEL_DEPLOY_HOOK_URL is not set. Nothing to call.');
-    return json({ error: 'No deploy hook configured.' }, 503);
-  }
-
-  try {
-    const response = await fetch(hook, { method: 'POST' });
-    if (!response.ok) {
-      console.error(`[cron/rebuild] Deploy hook returned ${response.status}.`);
-      return json({ error: 'The deploy hook refused.', status: response.status }, 502);
-    }
+  // Through the one deploy path (`src/server/rebuild.ts`). The nightly call is
+  // never held back by the limiter and does not count toward the day's cap.
+  const outcome = await requestRebuild({ nightly: true });
+  if (outcome.triggered) {
     console.log('[cron/rebuild] Nightly rebuild triggered.');
     return json({ triggered: true }, 202);
-  } catch (error) {
-    console.error('[cron/rebuild] Could not reach the deploy hook:', error);
-    return json({ error: 'Could not reach the deploy hook.' }, 502);
+  }
+  switch (outcome.reason) {
+    case 'not-configured':
+      console.error('[cron/rebuild] VERCEL_DEPLOY_HOOK_URL is not set. Nothing to call.');
+      return json({ error: 'No deploy hook configured.' }, 503);
+    case 'refused':
+      return json({ error: 'The deploy hook refused.', detail: outcome.detail }, 502);
+    default:
+      return json({ error: 'Could not reach the deploy hook.' }, 502);
   }
 }
 

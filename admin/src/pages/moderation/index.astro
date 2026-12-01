@@ -3,8 +3,15 @@ import Admin from '@/layouts/Admin.astro';
 import { pooledDb } from '@db/pool';
 import * as dbSchema from '@db/schema';
 import { eq, desc, sql } from 'drizzle-orm';
+import { websiteNotTold } from '@/server/moderation';
+// The public site's sentences. That file imports nothing, so it is safe to load here.
+import { HIDDEN_NOT_TOLD } from '../../../../src/lib/website-update';
 
 export const prerender = false;
+
+// A takedown that did not reach the website (`?website=not-told`). The moderation action route
+// comes back here when the browser sent no Referer, so the sentence has to be here too.
+const notTold = websiteNotTold(Astro.url);
 
 const db = pooledDb();
 
@@ -73,6 +80,13 @@ const queues = [
 ---
 
 <Admin title="Moderation Dashboard" active="/moderation">
+  {
+    notTold && (
+      <p class="notice notice-error" role="alert">
+        {HIDDEN_NOT_TOLD}
+      </p>
+    )
+  }
   <div class="page-head">
     <h1>Moderation Queue</h1>
     <p class="hint">Review reports and manage restricted content.</p>

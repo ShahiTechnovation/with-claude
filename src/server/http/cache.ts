@@ -1,23 +1,22 @@
 /**
- * CACHE POLICY FOR SERVER-RENDERED PAGES. One place, two answers.
+ * CACHE POLICY FOR THE PAGES RENDERED ON DEMAND. One place, two answers.
  *
- * PUBLIC — the same bytes for every visitor. Cached at Vercel's CDN for 30 s,
- * then served stale for at most 30 s more while one request revalidates. The
- * worst case between a moderator restricting a project and the last public
- * copy being served is therefore ~60 s (30 s fresh + 30 s stale), plus the
- * render time of the revalidating request. Browsers do not cache (`max-age=0`)
- * so a visitor who reloads after the window gets the new answer.
+ * The public pages are not here: they are built ahead of time and served as
+ * files (docs/caching.md). What is still rendered per request is the account
+ * area, the moderator's view and the on-demand not-found page.
  *
- * This replaced `s-maxage=60, stale-while-revalidate=86400`: a restricted
- * project could be served from the CDN for up to a day after the takedown.
+ * PUBLIC — the same bytes for every visitor: the not-found page that an
+ * on-demand route rewrites to. Cached at Vercel's CDN for 30 s, then served
+ * stale for at most 30 s more while one request revalidates. Browsers do not
+ * cache (`max-age=0`).
  *
  * PRIVATE — anything that depends on who is asking: a moderator's view with
- * controls or a banner, an authenticated preview, a non-public record shown to
- * its moderator. Never stored by a shared cache. The CDN does not vary on
- * cookies, so a response that differs by viewer MUST be private or the first
- * viewer's version is served to everyone.
+ * controls or a banner, a non-public record shown to its moderator, and the
+ * 404 the same route gives everyone else. Never stored by a shared cache. The
+ * CDN does not vary on cookies, so a response that differs by viewer MUST be
+ * private or the first viewer's version is served to everyone.
  *
- * See docs/caching.md for the invalidation story and how this was verified.
+ * See docs/caching.md for how a change reaches the public pages.
  */
 import type { AstroGlobal } from 'astro';
 

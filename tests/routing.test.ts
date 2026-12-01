@@ -5,6 +5,7 @@
  * redirects to /me/.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { getTransformedRoutes } from '@vercel/routing-utils';
 import { describe, expect, it } from 'vitest';
 
 // LF regardless of how the checkout was made (core.autocrlf on Windows).
@@ -36,17 +37,83 @@ describe('deployment routing', () => {
   it('has no rewrites or redirects that could capture a public route', () => {
     const vercel = JSON.parse(source('vercel.json')) as Record<string, unknown>;
     expect(vercel.trailingSlash).toBe(true);
-    // The only redirect allowed is scoped to the Project Directory's own host
-    // (projects.withclaude.in → www for non-directory paths). Nothing may
-    // apply to www.withclaude.in or the apex, and there are no rewrites.
-    const redirects = (vercel.redirects ?? []) as { has?: { type: string; value: string }[] }[];
-    for (const r of redirects) {
-      expect(r.has).toEqual([{ type: 'host', value: 'projects.withclaude.in' }]);
-    }
-    expect(redirects.length).toBeLessThanOrEqual(1);
+    // Four redirects, and each is scoped so that a plain visit to a public
+    // page on www.withclaude.in or the apex matches none of them:
+    //   · two on the Project Directory's old host (projects.withclaude.in),
+    //     which serves nothing and sends everything to www;
+    //   · two that apply only with a `moderate` query key, to the moderator's
+    //     on-demand view (the public page is a file and cannot show controls).
+    // There are no rewrites.
+    type Redirect = {
+      source: string;
+      destination: string;
+      permanent: boolean;
+      has?: { type: string; key?: string; value?: string }[];
+    };
+    const redirects = (vercel.redirects ?? []) as Redirect[];
+    const host = [{ type: 'host', value: 'projects.withclaude.in' }];
+    const moderate = [{ type: 'query', key: 'moderate' }];
+    expect(redirects).toEqual([
+      {
+        source: '/',
+        has: host,
+        destination: 'https://www.withclaude.in/projects/',
+        permanent: false,
+      },
+      {
+        source: '/:path(.+)',
+        has: host,
+        destination: 'https://www.withclaude.in/:path',
+        permanent: false,
+      },
+      {
+        source: '/projects/:slug/',
+        has: moderate,
+        destination: '/me/moderate/projects/:slug/',
+        permanent: false,
+      },
+      {
+        source: '/builders/:slug/',
+        has: moderate,
+        destination: '/me/moderate/builders/:slug/',
+        permanent: false,
+      },
+    ]);
+    for (const r of redirects) expect(r.has, r.source).toHaveLength(1);
     expect(vercel.rewrites).toBeUndefined();
     expect(vercel.routes).toBeUndefined();
     expect(source('astro.config.mjs')).not.toMatch(/\bredirects\s*:/);
+  });
+
+  it('sends ?moderate on a project or builder page to the route that exists for it, and nothing else', () => {
+    const vercel = JSON.parse(source('vercel.json')) as { redirects: object[] };
+    const { routes, error } = getTransformedRoutes({ redirects: vercel.redirects as never });
+    expect(error).toBeNull();
+    type Rule = { src: string; headers?: { Location?: string }; has?: { type: string }[] };
+    const rules = (routes ?? [])
+      .filter((r): r is typeof r & Rule => 'src' in r)
+      .filter((r) => r.has?.some((h) => h.type === 'query'));
+    expect(rules).toHaveLength(2);
+    const target = (path: string) => {
+      for (const rule of rules) {
+        const match = new RegExp(rule.src).exec(path);
+        if (match)
+          return rule.headers!.Location!.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '');
+      }
+      return undefined;
+    };
+    expect(target('/projects/disha/')).toBe('/me/moderate/projects/disha/');
+    expect(target('/builders/a_b-c/')).toBe('/me/moderate/builders/a_b-c/');
+    // The lists and anything deeper are not a record page.
+    for (const path of ['/projects/', '/builders/', '/projects/a/b/', '/events/x/', '/']) {
+      expect(target(path), path).toBeUndefined();
+    }
+    // Each destination is a route that exists, rendered on demand.
+    for (const kind of ['projects', 'builders']) {
+      expect(source(`src/pages/me/moderate/${kind}/[slug].astro`)).toContain(
+        'export const prerender = false;',
+      );
+    }
   });
 
   it('keeps the legacy paths as their documented redirects, none to the homepage directory', () => {

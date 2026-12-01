@@ -13,12 +13,19 @@
  * never an error message from a driver, never a hostname. `configured: true`
  * tells an operator what they need and an attacker nothing they can use.
  *
- * ── WHY IT CHECKS THE DATABASE AT ALL ────────────────────────────────────
+ * ── WHO GETS THE DATABASE CHECKED ────────────────────────────────────────
  *
- * Because "is the site up" is answered by the site being up, and the thing
- * that actually breaks independently is the connection to Neon from a function
- * in `sin1`. A `select 1` is the cheapest true answer to that, and the reason
- * `db.reachable` is worth a round trip.
+ * Only a caller holding the cron bearer. A bare ping answers `{ ok: true }`
+ * and runs no query: every query keeps Neon awake for five more minutes, so a
+ * monitor pinging this every few minutes would by itself keep the database
+ * awake all month, which is what ran the free allowance out in November 2026.
+ * A bare ping therefore says the function answers, and no longer whether the
+ * database does.
+ *
+ * With the bearer: "is the site up" is answered by the site being up, and the
+ * thing that actually breaks independently is the connection to Neon from a
+ * function in `sin1`. A `select 1` is the cheapest true answer to that, and
+ * the reason `db.reachable` is worth a round trip.
  *
  * The event-source rows come from the same query batch because sync freshness
  * is the other thing that fails silently — a feed that stopped parsing three
@@ -39,14 +46,9 @@ export const prerender = false;
 
 export const GET: APIRoute = async ({ request }) => {
   const secret = process.env.CRON_SECRET;
-  // Anyone gets up or down from a bare ping, so monitors still see an outage; the details need the cron bearer.
+  // A bare ping is answered without a query (see the header); the details need the cron bearer.
   if (!secret || !secretMatches(request.headers.get('authorization'), `Bearer ${secret}`)) {
-    try {
-      await pooledDb().execute(sql`select 1`);
-      return json({ ok: true }, 200);
-    } catch {
-      return json({ ok: false }, 503);
-    }
+    return json({ ok: true }, 200);
   }
 
   const mode = ingestionMode();

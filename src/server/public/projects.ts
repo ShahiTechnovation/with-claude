@@ -44,11 +44,22 @@ import { publicProjectWhere } from '../projects/lifecycle';
 import { eventLabel } from '../../lib/event-display';
 import { resolveLogoSource, type LogoSource } from '../../lib/project-logo';
 import type { IsoDate } from '../../data/types';
+import {
+  DIRECTORY_SORTS,
+  directoryHref,
+  INDEPENDENT,
+  LINK_REQUIREMENTS,
+  normaliseDirectoryQuery,
+  type BuildStatus,
+  type DirectoryQuery,
+  type DirectorySort,
+  type LinkRequirement,
+  type ProjectCategory,
+} from '../../lib/directory-filter';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export type ProjectCategory = (typeof schema.projectCategory.enumValues)[number];
-export type BuildStatus = (typeof schema.projectBuildStatus.enumValues)[number];
+export type { BuildStatus, ProjectCategory };
 
 export interface PublicCredit {
   name: string;
@@ -119,8 +130,9 @@ export interface PublicProjectDetail extends PublicProjectCard {
   altVideoUrl: string | null;
   downloadUrl: string | null;
   artifactUrl: string | null;
-  publishedAt: Date | null;
-  updatedAt: Date | null;
+  /** A `Date` from the database; an ISO string once it has been through the build snapshot. */
+  publishedAt: Date | string | null;
+  updatedAt: Date | string | null;
   contentAuthority: (typeof schema.contentAuthority.enumValues)[number];
   /** Raw states, for the moderator banner. Never rendered to the public. */
   publicationStatus: string;
@@ -420,44 +432,21 @@ async function cards(db: AnyDatabase, rows: CardRow[]): Promise<PublicProjectCar
 // ── the directory ────────────────────────────────────────────────────────
 
 /**
- * SORTS, DEFINED.
- *
- *   event     the date the event was HELD, newest first. Projects with no
- *             public event ("independent") come after every dated one. Within
- *             an event, title A–Z. This is the default: an archive is read by
- *             event, and importing old projects today must not make them look
- *             new.
- *   recent    `published_at` — when the project first went public on this
- *             site (for an imported archive entry, when it was imported).
- *   name      title A–Z, case-insensitively.
- *   featured  an editor's `featured` flag, then its order — offered only when
- *             at least one public project is actually featured.
- *
- * Every sort ends with the slug, which is unique, so pages never overlap.
+ * The query, its parser and its URL live in `src/lib/directory-filter.ts`, which
+ * imports nothing: /projects/ filters in the browser now, and this module's
+ * drizzle and schema imports must not follow it there. Re-exported so every
+ * existing import of them from here still works.
  */
-export type DirectorySort = 'event' | 'recent' | 'name' | 'featured';
-export const DIRECTORY_SORTS: DirectorySort[] = ['event', 'recent', 'name', 'featured'];
-
-export type LinkRequirement = 'live' | 'repo' | 'video';
-export const LINK_REQUIREMENTS: LinkRequirement[] = ['live', 'repo', 'video'];
-
-/** The "no event" option in the event filter. Not a valid event slug (events never use it). */
-export const INDEPENDENT = 'independent';
-
-export interface DirectoryQuery {
-  q?: string;
-  /** Event slugs (OR), or `independent`. Empty means all events. */
-  events: string[];
-  categories: ProjectCategory[];
-  /** Event-city slugs (OR). */
-  cities: string[];
-  statuses: BuildStatus[];
-  /** Each is a requirement (AND). */
-  has: LinkRequirement[];
-  sort: DirectorySort;
-  page: number;
-  pageSize?: number;
-}
+export {
+  DIRECTORY_SORTS,
+  directoryHref,
+  INDEPENDENT,
+  LINK_REQUIREMENTS,
+  normaliseDirectoryQuery,
+  type DirectoryQuery,
+  type DirectorySort,
+  type LinkRequirement,
+};
 
 export interface Facet {
   value: string;
@@ -488,72 +477,6 @@ export interface ProjectListResult {
   };
   /** Whether "Featured" is a meaningful sort right now. */
   featuredAvailable: boolean;
-}
-
-const CATEGORY_VALUES = new Set<string>(schema.projectCategory.enumValues);
-const STATUS_VALUES = new Set<string>(schema.projectBuildStatus.enumValues);
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
-const MAX_VALUES = 12;
-
-function many(params: URLSearchParams, name: string, accept: (v: string) => boolean): string[] {
-  const values = params
-    .getAll(name)
-    .flatMap((v) => v.split(','))
-    .map((v) => v.trim())
-    .filter((v) => v && accept(v));
-  return [...new Set(values)].slice(0, MAX_VALUES);
-}
-
-/**
- * Normalise untrusted query-string input. Unknown values are dropped rather
- * than rejected, so a stale shared link degrades to a wider result instead of
- * an error page. Repeated keys (`?event=a&event=b`) and comma lists are both
- * accepted; links the site writes use repeated keys.
- */
-export function normaliseDirectoryQuery(params: URLSearchParams): DirectoryQuery {
-  // Control characters are dropped: PostgreSQL refuses a NUL in text, and
-  // none belongs in a search anyway (`?q=%00` used to fail the whole page).
-  const q = (params.get('q') ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .slice(0, 80);
-  const rawSort = params.get('sort') ?? '';
-  // `newest` was the previous name of `recent`; old links keep working.
-  const sort: DirectorySort =
-    rawSort === 'newest'
-      ? 'recent'
-      : (DIRECTORY_SORTS as string[]).includes(rawSort)
-        ? (rawSort as DirectorySort)
-        : 'event';
-  const page = Math.max(1, Math.min(500, Number.parseInt(params.get('page') ?? '1', 10) || 1));
-  return {
-    ...(q ? { q } : {}),
-    events: many(params, 'event', (v) => SLUG_RE.test(v)),
-    categories: many(params, 'category', (v) => CATEGORY_VALUES.has(v)) as ProjectCategory[],
-    cities: many(params, 'city', (v) => SLUG_RE.test(v)),
-    statuses: many(params, 'status', (v) => STATUS_VALUES.has(v)) as BuildStatus[],
-    has: many(params, 'has', (v) =>
-      (LINK_REQUIREMENTS as string[]).includes(v),
-    ) as LinkRequirement[],
-    sort,
-    page,
-  };
-}
-
-/** The canonical URL for a directory view. `page` 1 and the default sort are omitted. */
-export function directoryHref(query: Partial<DirectoryQuery>, base = '/projects/'): string {
-  const params = new URLSearchParams();
-  if (query.q) params.set('q', query.q);
-  for (const v of query.events ?? []) params.append('event', v);
-  for (const v of query.categories ?? []) params.append('category', v);
-  for (const v of query.cities ?? []) params.append('city', v);
-  for (const v of query.statuses ?? []) params.append('status', v);
-  for (const v of query.has ?? []) params.append('has', v);
-  if (query.sort && query.sort !== 'event') params.set('sort', query.sort);
-  if (query.page && query.page > 1) params.set('page', String(query.page));
-  const qs = params.toString();
-  return `${base}${qs ? `?${qs}` : ''}`;
 }
 
 /** `%` and `_` are wildcards in LIKE; a visitor's text is matched literally. */

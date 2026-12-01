@@ -7,6 +7,7 @@ import { RecordSelectors, isPublic } from '../src/data/selectors';
 import { tsRecordSet } from '../src/data/source-ts';
 import type { RecordSet } from '../src/data/source';
 import type { CommunityEvent, EventPhoto } from '../src/data/types';
+import { loadLiveRecords } from '../src/server/directory';
 import { galleryRooms } from '../src/server/public/pages';
 
 const record = tsRecordSet();
@@ -105,10 +106,12 @@ describe('the photograph files', () => {
   });
 });
 
-describe('the gallery the page renders, through the live loader', () => {
+describe('the gallery the page renders, from a database through the record', () => {
   let db: TestDatabase;
 
-  // A photographed room the live loader's host filter drops (see loadLiveRecords): it must be left out.
+  // A photographed room the host filter drops (see hostedByAniketSahu): it must be left out.
+  // `records()` applies that filter to the build's snapshot; `loadLiveRecords()` applies the same
+  // predicate to a database read, which is how this reaches it.
   const unhosted: CommunityEvent = {
     ...repositoryRecords.events[0]!,
     id: 'evt-unhosted',
@@ -131,7 +134,7 @@ describe('the gallery the page renders, through the live loader', () => {
     await db?.$close();
   });
 
-  it('shows every photograph on the record, and none from a room the live filter leaves out', async () => {
+  it('shows every photograph on the record, and none from a room the host filter leaves out', async () => {
     const ts = new RecordSelectors(record);
     const expected = ts.photoRecordByEvent().map(({ event, plates }) => ({
       slug: event.slug,
@@ -139,7 +142,7 @@ describe('the gallery the page renders, through the live loader', () => {
       plates: plates.map(({ src, alt, plate }) => ({ src, alt, plate })),
     }));
 
-    const live = await galleryRooms(db as never);
+    const live = galleryRooms(new RecordSelectors(await loadLiveRecords(db as never)));
 
     expect(
       live.map(({ event, city, plates }) => ({
@@ -157,18 +160,17 @@ describe('the gallery the page renders, through the live loader', () => {
 describe('the /gallery/ page', () => {
   const page = readFileSync('src/pages/gallery.astro', 'utf8');
 
-  it('renders that live gallery, with each photo’s alt text', () => {
-    expect(page).toContain('await galleryRooms()');
+  it('renders that gallery from the build snapshot, with each photo’s alt text', () => {
+    expect(page).not.toMatch(/export const prerender/);
+    expect(page).toContain('const rooms = galleryRooms();');
     expect(page).toContain('alt={plate.alt}');
-    // Resolved inside the guarded read, where a missing file is a 503 rather than a raw 500.
+    // Resolved in `galleryRooms`, where a missing file is left out and logged (tests/read-failure.test.ts).
     expect(page).not.toContain('requireAsset');
   });
 
-  it('answers a failed read with an uncached 503, as the homepage does', () => {
-    expect(page).toContain("logReadFailure('gallery', error)");
-    expect(page).toContain('Astro.response.status = 503');
-    expect(page).toContain("Astro.response.headers.set('Retry-After', '30')");
-    expect(page).toContain('privateCache(Astro)');
+  it('has no failed state: a read that fails stops the build, as on the homepage', () => {
+    expect(page).not.toMatch(/logReadFailure|status = 503|Retry-After|privateCache|publicCache/);
+    expect(page).not.toContain('could not be loaded');
   });
 
   it('heads each event with its name, date and place, and shows photos without captions', () => {

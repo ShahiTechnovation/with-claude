@@ -387,16 +387,15 @@ export const ASSET_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
  * them: every file under `src/assets` with a globbed extension, keyed by its
  * path relative to that directory.
  *
- * **Why this is not "the file exists".** `galleryRooms()` calls
- * `requireAsset(plate.src)` (`src/server/public/pages.ts:63`), which throws on
- * a key it cannot resolve (`src/lib/images.ts:30-38`), and
- * `src/pages/gallery.astro:17-24` turns that throw into a **503 for the whole
- * page** — every room, not just the bad plate. So one `media.path` that opens
- * on disk but keys differently in the bundle takes the gallery down. On a
- * case-insensitive filesystem `sharp` will read `events/VOL02-1.jpg` quite
- * happily; the registry, built from the real directory entries, will not.
- * Checking the key set rather than `existsSync` is the difference between a
- * failed dry run and a dead page.
+ * **Why this is not "the file exists".** `galleryRooms()` resolves
+ * `plate.src` through the registry (`src/server/public/pages.ts`,
+ * `src/lib/images.ts`), and a key the registry cannot resolve is left out of
+ * the gallery and the event page, with a line in the build log. So one
+ * `media.path` that opens on disk but keys differently in the bundle is a
+ * photograph nobody sees. On a case-insensitive filesystem `sharp` will read
+ * `events/VOL02-1.jpg` quite happily; the registry, built from the real
+ * directory entries, will not. Checking the key set rather than `existsSync`
+ * is the difference between a failed dry run and a missing photograph.
  *
  * `import.meta.glob` is a Vite transform and does not exist in a tsx script,
  * so this walks the directory instead. Same inputs, same keys.

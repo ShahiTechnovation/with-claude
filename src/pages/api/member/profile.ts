@@ -22,6 +22,7 @@ import { pooledDb } from '../../../../db/pool';
 import { guardMutation, json } from '@/server/http/guard';
 import { profilePatchSchema, updateProfile, type ProfilePatch } from '@/server/members/profile';
 import { publishProfile } from '@/server/members/publish';
+import { websiteUpdate } from '@/server/rebuild';
 
 export const prerender = false;
 
@@ -62,6 +63,9 @@ export const PATCH: APIRoute = async ({ request }) => {
         visibility: result.profile.visibility,
         publishedAt: result.profile.publishedAt,
       },
+      // Only when this changed what the public sees (listed or unlisted, on a public
+      // profile): when that will show.
+      ...(result.rebuild ? { websiteUpdate: websiteUpdate(result.rebuild) } : {}),
     },
     200,
   );
@@ -89,14 +93,18 @@ export const POST: APIRoute = async ({ request }) => {
       created: result.created,
       url: `/builders/${result.slug}/`,
       /**
-       * SAID PLAINLY, BECAUSE IT IS TRUE.
+       * /builders/ and /builders/[slug] are built ahead of time, so the
+       * profile shows after the rebuild `publishProfile()` has just asked
+       * for, not the moment the transaction commits. `websiteUpdate` says when, in
+       * the terms the editor's sentences use (src/lib/website-update.ts).
+       * This used to return `visibility: 'live'` and a message saying so.
        *
-       * Both /builders/ and /builders/[slug] are SSR (prerender = false) and
-       * query Neon directly. The profile is live the moment the transaction
-       * commits — no rebuild, no CDN purge, no waiting.
+       * It is left out when the public profile already said all of this: no
+       * rebuild was asked for, and there is nothing to wait for.
        */
-      visibility: 'live',
-      message: 'Published. Your profile is live on the builders directory.',
+      ...(result.unchanged
+        ? {}
+        : { websiteUpdate: result.rebuild ? websiteUpdate(result.rebuild) : 'later' }),
     },
     result.created ? 201 : 200,
   );

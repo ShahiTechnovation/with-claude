@@ -8,7 +8,8 @@ import AuthRequired from '@/components/AuthRequired.astro';
 import AccountIsland from '@/components/AccountIsland.astro';
 import AccountNavTabs from '@/components/AccountNavTabs.astro';
 import Base from '@/layouts/Base.astro';
-import { avatarUrlFor, citySlugFor, getBuilderSlug } from '@/server/members/profile';
+import { avatarUrlFor, citySlugFor, ownBuilder } from '@/server/members/profile';
+import { builderOnWebsite } from '@/server/public/pages';
 
 export const prerender = false;
 
@@ -21,9 +22,9 @@ if (guard.ok) {
    * `ProfileRow` carries `cityId`; the editor works in slugs. Resolving it
    * here is what stops a save from silently clearing a member's city.
    */
-  const [citySlug, builderSlug, avatarUrl] = await Promise.all([
+  const [citySlug, builder, avatarUrl] = await Promise.all([
     citySlugFor(guard.profile.cityId, guard.db),
-    getBuilderSlug(guard.member.id, guard.db),
+    ownBuilder(guard.member.id, guard.db),
     avatarUrlFor(guard.member.id, guard.profile.avatarMediaId, guard.db),
   ]);
   props = {
@@ -38,7 +39,13 @@ if (guard.ok) {
       website: guard.profile.website,
       visibility: guard.profile.visibility,
       publishedAt: guard.profile.publishedAt?.toISOString() ?? null,
-      builderSlug,
+      builderSlug: builder?.slug ?? null,
+      // What this deployment's pages show of it: the editor says "Live" only for `current`.
+      onWebsite: builder
+        ? builderOnWebsite({ ...builder, visibility: guard.profile.visibility })
+        : 'absent',
+      // Published, and held by moderators: no rebuild will put it on the website.
+      held: Boolean(builder && guard.profile.publishedAt && !builder.isPublic),
       avatarMediaId: avatarUrl ? guard.profile.avatarMediaId : null,
       avatarUrl,
     },

@@ -13,24 +13,26 @@
  * artifact) and an absent one has no button. No cover image and no placeholder
  * art: a member's uploaded image stays the share image only.
  *
- * Serving rules (unchanged): public means `published` + `clean` + not deleted
- * (`publicProjectWhere()`); anything else is a real 404 for the public; a
- * moderator's render is `private, no-store`; public renders use the bounded
- * TTL in `src/server/http/cache.ts`. User text is rendered as text; JSON-LD
- * goes through `safeJsonLd()` in the layout.
+ * Serving rules: built ahead of time, one page per PUBLIC project
+ * (`published` + `clean` + not deleted, `publicProjectWhere()`), from the
+ * prebuild's snapshot. Anything else has no page, so its address is the
+ * site's 404. User text is rendered as text; JSON-LD goes through
+ * `safeJsonLd()` in the layout.
+ *
+ * A moderator's view is a separate route, /me/moderate/projects/[slug]/. It
+ * renders this file as a component, with the record as it is in the database
+ * now and `isModerator`, so it reaches hidden projects too. That is why this
+ * file reads nothing from the request: everything comes from its props.
  */
-export const prerender = false;
-
 import Base from '@/layouts/Base.astro';
-import NotFound from '@/components/NotFound.astro';
 import ProjectGrid from '@/components/ProjectGrid.astro';
 import Narrative from '@/components/directory/Narrative.astro';
 import Icon from '@/components/directory/Icon.astro';
 import ModeratorControls from '@/components/ModeratorControls.astro';
 import { ReportModal } from '@/components/react/ReportModal';
-import { isDirectoryHost, MAIN_ORIGIN } from '@/lib/directory-host';
 import { site } from '@/data';
 import { formatDateLong } from '@/lib/datetime';
+import { directoryHref } from '@/lib/directory-filter';
 import { resolveProjectCover } from '@/lib/project-cover';
 import { projectIcon } from '@/lib/project-icon';
 import {
@@ -44,70 +46,57 @@ import {
   type ArtifactAction,
 } from '@/lib/project-display';
 import { titles, trail } from '@/lib/seo';
+import { HIDDEN_STAYS, mayStillShow, notPublicStays, type OnWebsite } from '@/lib/website-update';
 import { plural } from '@/lib/words';
-import { directoryHref } from '@/server/public/projects';
-import { projectPage } from '@/server/public/pages';
-import { isRequestModerator } from '@/server/moderation';
-import { privateCache, publicCache } from '@/server/http/cache';
-import { logReadFailure, type ReadFailure } from '@/server/public/read-failure';
+import { projectPage, publicPaths, type ProjectPageData } from '@/server/public/pages';
 
-const slug = Astro.params.slug ?? '';
-/** A failed read is a 503 with an honest message, not a raw 500 (see `read-failure.ts`). */
-let failure: ReadFailure | null = null;
-const loaded = await projectPage(slug).catch((error: unknown) => {
-  failure = logReadFailure('project', error);
-  return null;
-});
-/**
- * Who is asking matters only for a moderator, and only when they ask: on a
- * non-public record, or with `?moderate=1`. The query string is part of the
- * CDN cache key, so the plain public URL is never rendered per viewer and a
- * moderator's private render can never be cached under it.
- */
-const wantsModeration = Astro.url.searchParams.has('moderate');
-const isModerator =
-  loaded && (!loaded.project.isPublic || wantsModeration)
-    ? await isRequestModerator(Astro.request)
-    : false;
-const visible = loaded && (loaded.project.isPublic || isModerator);
-
-if (failure) {
-  Astro.response.status = 503;
-  Astro.response.headers.set('Retry-After', '30');
-  privateCache(Astro);
-} else if (!visible) {
-  Astro.response.status = 404;
-  publicCache(Astro);
-} else if (isModerator || !loaded.project.isPublic) {
-  privateCache(Astro);
-} else {
-  publicCache(Astro);
+export function getStaticPaths() {
+  return publicPaths().projects.map(({ slug }) => ({
+    params: { slug },
+    props: projectPage(slug)!,
+  }));
 }
 
-const project = loaded?.project;
-const related = loaded?.related ?? [];
-const eventTotal = loaded?.eventTotal ?? 0;
-const cover = resolveProjectCover(project?.image);
+interface Props extends ProjectPageData {
+  /** Set by the moderator's route only. The prebuilt page never carries the controls. */
+  isModerator?: boolean;
+  /**
+   * Set by the moderator's route only: what this deployment's pages still hold
+   * of the project. The prebuilt page is never given it.
+   */
+  onWebsite?: OnWebsite;
+}
+
+const { project, related, eventTotal, isModerator = false } = Astro.props;
+// The public page of a project that is no longer public is still served until the next rebuild
+// lands. The moderator's banner must not call that "not visible to the public". Hidden by a
+// moderator, the takedown is on its way. Archived or returned to a draft by its owner, nothing
+// takes it down sooner unless a moderator hides it, so the banner says to.
+const { onWebsite } = Astro.props;
+const served = onWebsite !== undefined && mayStillShow(onWebsite);
+const hiddenButServed =
+  served && ['restricted', 'removed', 'archived'].includes(project.moderationState);
+const cover = resolveProjectCover(project.image);
 const shareImage =
   cover.kind === 'blob'
     ? cover.blobUrl
     : cover.kind === 'asset'
       ? cover.imageMetadata!.src
       : undefined;
-const icon = project ? projectIcon(project.slug) : undefined;
+const icon = projectIcon(project.slug);
 // The "From …" sentence keeps its comma as text right after </a>. Prettier always puts an
 // {expression} that follows an element on a line of its own, and Astro 7 renders that line
 // break as a space before the comma (tests/sentence-spacing.test.ts).
-const eventHref = project?.event ? `/events/${project.event.slug}/` : '';
-const eventName = project?.event?.name;
-const eventRest = project?.event
+const eventHref = project.event ? `/events/${project.event.slug}/` : '';
+const eventName = project.event?.name;
+const eventRest = project.event
   ? `${project.event.city ? `${project.event.city.name}, ` : ''}${formatDateLong(project.event.date)}.`
   : '';
 
 const has = (text: string | null | undefined) => Boolean(text && text.trim());
-const tagline = ownSummary(project?.summary);
-const status = buildStatusLabel(project?.buildStatus);
-const hasTeam = Boolean(project && (project.team || project.credits.length));
+const tagline = ownSummary(project.summary);
+const status = buildStatusLabel(project.buildStatus);
+const hasTeam = Boolean(project.team || project.credits.length);
 
 /**
  * The buttons: "Live demo" first and filled, then "Code" and the video's own
@@ -122,7 +111,7 @@ const shownFor = (a: ArtifactAction) =>
       : a.kind === 'video'
         ? a.short
         : a.label;
-const actions = (project ? artifactActions(project) : []).map((a) => {
+const actions = artifactActions(project).map((a) => {
   const shown = shownFor(a);
   const named = a.label.toLowerCase().includes(shown.toLowerCase())
     ? a.label
@@ -140,294 +129,288 @@ const iconFor = (kind: string) =>
           ? 'artifact'
           : 'video';
 
-const description = project
-  ? excerpt(
-      tagline ??
-        cardText(project) ??
-        project.solution ??
-        `${project.title} — a WITH CLAUDE project.`,
-    )
-  : '';
+const description = excerpt(
+  tagline ?? cardText(project) ?? project.solution ?? `${project.title} — a WITH CLAUDE project.`,
+);
 
-const schema = project
-  ? [
-      {
-        '@type': 'CreativeWork',
-        name: project.title,
-        description: tagline ?? cardText(project) ?? project.title,
-        url: `${site.url}/projects/${project.slug}/`,
-        ...(project.url ? { sameAs: [project.url] } : {}),
-        ...(project.team ? { creator: { '@type': 'Organization', name: project.team } } : {}),
-        ...(project.credits.length > 0 && !project.team
-          ? { creator: project.credits.map((c) => ({ '@type': 'Person', name: c.name })) }
-          : {}),
-        ...(project.event
-          ? {
-              dateCreated: project.event.date,
-              ...(project.event.city
-                ? { locationCreated: { '@type': 'Place', name: project.event.city.name } }
-                : {}),
-              isPartOf: {
-                '@type': 'Event',
-                name: project.event.title,
-                startDate: project.event.date,
-                url: `${site.url}/events/${project.event.slug}/`,
-              },
-            }
-          : project.city
-            ? { locationCreated: { '@type': 'Place', name: project.city.name } }
+const schema = [
+  {
+    '@type': 'CreativeWork',
+    name: project.title,
+    description: tagline ?? cardText(project) ?? project.title,
+    url: `${site.url}/projects/${project.slug}/`,
+    ...(project.url ? { sameAs: [project.url] } : {}),
+    ...(project.team ? { creator: { '@type': 'Organization', name: project.team } } : {}),
+    ...(project.credits.length > 0 && !project.team
+      ? { creator: project.credits.map((c) => ({ '@type': 'Person', name: c.name })) }
+      : {}),
+    ...(project.event
+      ? {
+          dateCreated: project.event.date,
+          ...(project.event.city
+            ? { locationCreated: { '@type': 'Place', name: project.event.city.name } }
             : {}),
-      },
-    ]
-  : [];
+          isPartOf: {
+            '@type': 'Event',
+            name: project.event.title,
+            startDate: project.event.date,
+            url: `${site.url}/events/${project.event.slug}/`,
+          },
+        }
+      : project.city
+        ? { locationCreated: { '@type': 'Place', name: project.city.name } }
+        : {}),
+  },
+];
 
-const crumbs = project
-  ? trail(
-      { name: 'Projects', href: '/projects/' },
-      ...(project.event
-        ? [{ name: project.event.label, href: `/events/${project.event.slug}/` }]
-        : []),
-      { name: project.title, href: `/projects/${project.slug}/` },
-    )
-  : undefined;
+const crumbs = trail(
+  { name: 'Projects', href: '/projects/' },
+  ...(project.event ? [{ name: project.event.label, href: `/events/${project.event.slug}/` }] : []),
+  { name: project.title, href: `/projects/${project.slug}/` },
+);
 ---
 
-{
-  failure ? (
-    <Base title="Could not load" description="This project could not be loaded right now." noindex>
-      <div class="container pd pd-failed" role="alert">
-        <h1 class="t-h3">This project could not be loaded</h1>
-        <p>Something went wrong on our side. Please try again in a moment.</p>
-        {import.meta.env.DEV && failure === 'schema-behind' && (
-          <p>
-            <strong>Development:</strong> the database behind <code>DATABASE_URL</code> is missing
-            migrations. Run <code>npm run db:migrate</code> against it, or use a migrated database.
-          </p>
+<Base
+  title={project.title}
+  seoTitle={titles.project(
+    project.title,
+    project.event?.city?.name ?? project.city?.name ?? 'India',
+  )}
+  description={description}
+  active="/projects"
+  breadcrumbs={crumbs}
+  image={shareImage}
+  ogImageAlt={`${project.title} — ${shareImage ? 'project image' : 'WITH CLAUDE'}`}
+  schema={schema}
+  noindex={!project.isPublic || isModerator}
+>
+  {
+    !project.isPublic && (
+      <div class="mod-banner" role="status">
+        {hiddenButServed ? (
+          <>{HIDDEN_STAYS} You are seeing it because you are a moderator.</>
+        ) : served ? (
+          <>
+            {notPublicStays(project.publicationStatus)} You are seeing it because you are a
+            moderator.
+          </>
+        ) : (
+          <>
+            Not visible to the public — {project.publicationStatus} · {project.moderationState}. You
+            are seeing it because you are a moderator.
+          </>
         )}
-        <a class="btn" href={Astro.url.pathname}>
-          Try again
-        </a>
       </div>
-    </Base>
-  ) : !project || !visible ? (
-    <Base title="Not found" description="That project is not part of the directory." noindex>
-      <NotFound />
-    </Base>
-  ) : (
-    <Base
-      title={project.title}
-      seoTitle={titles.project(
-        project.title,
-        project.event?.city?.name ?? project.city?.name ?? 'India',
-      )}
-      description={description}
-      active="/projects"
-      breadcrumbs={crumbs}
-      image={shareImage}
-      ogImageAlt={`${project.title} — ${shareImage ? 'project image' : 'WITH CLAUDE'}`}
-      schema={schema}
-      noindex={!project.isPublic}
-    >
-      {!project.isPublic && (
-        <div class="mod-banner" role="status">
-          Not visible to the public — {project.publicationStatus} · {project.moderationState}. You
-          are seeing it because you are a moderator.
-        </div>
-      )}
+    )
+  }
 
-      <article class="container pd">
-        <header class="pd-head">
-          {icon ? (
-            <span class="pd-icon" aria-hidden="true" set:html={icon} />
-          ) : (
-            <span class="pd-icon is-empty" aria-hidden="true" />
-          )}
-          <div class="pd-head-body">
-            <h1 class="t-h1 pd-title">{project.title}</h1>
-            {project.event && (
-              <p class="lead pd-from">
-                From <a href={eventHref}>{eventName}</a>, {eventRest}
-              </p>
-            )}
-            {actions.length > 0 && (
-              <ul class="pd-actions" aria-label="Project links">
-                {actions.map((a, i) => (
-                  <li>
-                    <a
-                      class:list={['btn', i === 0 && a.kind === 'live' && 'btn-primary']}
-                      href={a.href}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow ugc"
-                      aria-label={a.name}
-                    >
-                      <Icon name={iconFor(a.kind)} size={18} />
-                      {a.shown}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </header>
-
-        <div class="pd-grid">
-          <div class="pd-main">
-            {tagline && <p class="pd-tagline">{tagline}</p>}
-            {has(project.description) && <Narrative text={project.description} />}
-
-            {has(project.problem) && (
-              <section class="pd-section" aria-labelledby="problem-h">
-                <h2 id="problem-h" class="t-h3">
-                  The problem
-                </h2>
-                <Narrative text={project.problem} />
-              </section>
-            )}
-
-            {has(project.solution) && (
-              <section class="pd-section" aria-labelledby="solution-h">
-                <h2 id="solution-h" class="t-h3">
-                  How it works
-                </h2>
-                <Narrative text={project.solution} />
-              </section>
-            )}
-
-            {has(project.claudeUsage) && (
-              <section id="claude" class="pd-section" aria-labelledby="claude-h">
-                <h2 id="claude-h" class="t-h3">
-                  How Claude was used
-                </h2>
-                <Narrative text={project.claudeUsage} />
-              </section>
-            )}
-
-            {hasTeam && (
-              <section id="team" class="pd-section" aria-labelledby="team-h">
-                <h2 id="team-h" class="t-h3">
-                  Team
-                </h2>
-                {project.team && <p class="pd-team-name">{project.team}</p>}
-                {project.credits.length > 0 && (
-                  <ul class="pd-people">
-                    {project.credits.map((c) => (
-                      <li>
-                        {c.href ? <a href={c.href}>{c.name}</a> : <span>{c.name}</span>}
-                        {c.role && <span class="pd-role"> · {c.role}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
-          </div>
-
-          <aside class="pd-side" aria-label="Project facts">
-            <dl class="pd-facts">
-              <div>
-                <dt>Kind</dt>
-                <dd>
-                  <a href={directoryHref({ categories: [project.category] })}>
-                    {categoryLabel(project.category)}
+  <article class="container pd">
+    <header class="pd-head">
+      {
+        icon ? (
+          <span class="pd-icon" aria-hidden="true" set:html={icon} />
+        ) : (
+          <span class="pd-icon is-empty" aria-hidden="true" />
+        )
+      }
+      <div class="pd-head-body">
+        <h1 class="t-h1 pd-title">{project.title}</h1>
+        {
+          project.event && (
+            <p class="lead pd-from">
+              From <a href={eventHref}>{eventName}</a>, {eventRest}
+            </p>
+          )
+        }
+        {
+          actions.length > 0 && (
+            <ul class="pd-actions" aria-label="Project links">
+              {actions.map((a, i) => (
+                <li>
+                  <a
+                    class:list={['btn', i === 0 && a.kind === 'live' && 'btn-primary']}
+                    href={a.href}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow ugc"
+                    aria-label={a.name}
+                  >
+                    <Icon name={iconFor(a.kind)} size={18} />
+                    {a.shown}
                   </a>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </div>
+    </header>
+
+    <div class="pd-grid">
+      <div class="pd-main">
+        {tagline && <p class="pd-tagline">{tagline}</p>}
+        {has(project.description) && <Narrative text={project.description} />}
+
+        {
+          has(project.problem) && (
+            <section class="pd-section" aria-labelledby="problem-h">
+              <h2 id="problem-h" class="t-h3">
+                The problem
+              </h2>
+              <Narrative text={project.problem} />
+            </section>
+          )
+        }
+
+        {
+          has(project.solution) && (
+            <section class="pd-section" aria-labelledby="solution-h">
+              <h2 id="solution-h" class="t-h3">
+                How it works
+              </h2>
+              <Narrative text={project.solution} />
+            </section>
+          )
+        }
+
+        {
+          has(project.claudeUsage) && (
+            <section id="claude" class="pd-section" aria-labelledby="claude-h">
+              <h2 id="claude-h" class="t-h3">
+                How Claude was used
+              </h2>
+              <Narrative text={project.claudeUsage} />
+            </section>
+          )
+        }
+
+        {
+          hasTeam && (
+            <section id="team" class="pd-section" aria-labelledby="team-h">
+              <h2 id="team-h" class="t-h3">
+                Team
+              </h2>
+              {project.team && <p class="pd-team-name">{project.team}</p>}
+              {project.credits.length > 0 && (
+                <ul class="pd-people">
+                  {project.credits.map((c) => (
+                    <li>
+                      {c.href ? <a href={c.href}>{c.name}</a> : <span>{c.name}</span>}
+                      {c.role && <span class="pd-role"> · {c.role}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
+        }
+      </div>
+
+      <aside class="pd-side" aria-label="Project facts">
+        <dl class="pd-facts">
+          <div>
+            <dt>Kind</dt>
+            <dd>
+              <a href={directoryHref({ categories: [project.category] })}>
+                {categoryLabel(project.category)}
+              </a>
+            </dd>
+          </div>
+          {
+            status && (
+              <div>
+                <dt>Status</dt>
+                <dd>{status}</dd>
+              </div>
+            )
+          }
+          {
+            has(project.builtWith) && (
+              <div>
+                <dt>Built with</dt>
+                <dd class="pd-built-with">{project.builtWith}</dd>
+              </div>
+            )
+          }
+          {
+            !project.event && project.city && (
+              <div>
+                <dt>City</dt>
+                <dd>
+                  <a href={`/cities/${project.city.slug}/`}>{project.city.name}</a>
                 </dd>
               </div>
-              {status && (
-                <div>
-                  <dt>Status</dt>
-                  <dd>{status}</dd>
-                </div>
-              )}
-              {has(project.builtWith) && (
-                <div>
-                  <dt>Built with</dt>
-                  <dd class="pd-built-with">{project.builtWith}</dd>
-                </div>
-              )}
-              {!project.event && project.city && (
-                <div>
-                  <dt>City</dt>
-                  <dd>
-                    <a href={`/cities/${project.city.slug}/`}>{project.city.name}</a>
-                  </dd>
-                </div>
-              )}
-              {project.useCases.length > 0 && (
-                <div>
-                  <dt>Written up</dt>
-                  <dd>
-                    {project.useCases.map((u) => (
-                      <a href={`/use-cases/${u.slug}/`}>{u.title}</a>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-            {project.imported && (
-              <p class="pd-claim">
-                <a class="link" href={`/me/projects/claim/?project=${project.slug}`}>
-                  Is this your project? Claim it
-                </a>
-              </p>
-            )}
-            <div class="pd-side-actions">
-              {/* Reporting needs the www session, which projects.withclaude.in never has. */}
-              {isDirectoryHost(Astro.url.hostname) ? (
-                <a
-                  class="link"
-                  href={`${MAIN_ORIGIN}/projects/${project.slug}/`}
-                  title="Report this content on www.withclaude.in, where you are signed in"
-                >
-                  Report
-                </a>
-              ) : (
-                <div class="js-only">
-                  <ReportModal
-                    client:visible={{ rootMargin: '600px' }}
-                    entityType="project"
-                    entityId={project.id}
-                  />
-                </div>
-              )}
-              <ModeratorControls
-                entityType="projects"
-                entityId={project.id}
-                initialState={project.moderationState}
-                isModerator={isModerator}
-              />
-            </div>
-          </aside>
-        </div>
-      </article>
-
-      {related.length > 0 && (
-        <section class="container pd-related" aria-labelledby="related-h">
-          <h2 id="related-h" class="t-h2">
-            {project.event ? `More from ${project.event.label}` : 'More projects'}
-          </h2>
-          <ProjectGrid items={related.map((p) => cardProps(p))} level="h3" />
-          {project.event && (
-            <p class="pd-more">
-              <a class="link" href={directoryHref({ events: [project.event.slug] })}>
-                All {plural(eventTotal, 'project')} from {project.event.label}
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                  <path
-                    d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.6"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </svg>
+            )
+          }
+          {
+            project.useCases.length > 0 && (
+              <div>
+                <dt>Written up</dt>
+                <dd>
+                  {project.useCases.map((u) => (
+                    <a href={`/use-cases/${u.slug}/`}>{u.title}</a>
+                  ))}
+                </dd>
+              </div>
+            )
+          }
+        </dl>
+        {
+          project.imported && (
+            <p class="pd-claim">
+              <a class="link" href={`/me/projects/claim/?project=${project.slug}`}>
+                Is this your project? Claim it
               </a>
             </p>
-          )}
-        </section>
-      )}
-    </Base>
-  )
-}
+          )
+        }
+        <div class="pd-side-actions">
+          {/* The report form needs its script, so without JS it is not rendered. */}
+          <div class="js-only">
+            <ReportModal
+              client:visible={{ rootMargin: '600px' }}
+              entityType="project"
+              entityId={project.id}
+            />
+          </div>
+          <ModeratorControls
+            entityType="projects"
+            entityId={project.id}
+            initialState={project.moderationState}
+            isModerator={isModerator}
+          />
+        </div>
+      </aside>
+    </div>
+  </article>
+
+  {
+    related.length > 0 && (
+      <section class="container pd-related" aria-labelledby="related-h">
+        <h2 id="related-h" class="t-h2">
+          {project.event ? `More from ${project.event.label}` : 'More projects'}
+        </h2>
+        <ProjectGrid items={related.map((p) => cardProps(p))} level="h3" />
+        {project.event && (
+          <p class="pd-more">
+            <a class="link" href={directoryHref({ events: [project.event.slug] })}>
+              All {plural(eventTotal, 'project')} from {project.event.label}
+              <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+          </p>
+        )}
+      </section>
+    )
+  }
+</Base>
 
 <style>
   .mod-banner {
@@ -436,17 +419,6 @@ const crumbs = project
     color: var(--paper);
     font-size: var(--t-small);
     text-align: center;
-  }
-
-  .pd-failed {
-    display: grid;
-    justify-items: start;
-    gap: 18px;
-    padding-block: var(--section-y);
-  }
-
-  .pd-failed :is(h1, p) {
-    margin: 0;
   }
 
   .pd-head {

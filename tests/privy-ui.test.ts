@@ -229,11 +229,12 @@ describe('the account islands', () => {
     expect(islands).toMatch(
       /createPortal\(\s*<ProviderBoundary\s+label=\{`island \$\{name\} failed`\}[\s\S]*?>\s*<Suspense /,
     );
+    // The line the pages used for a failed read. Those pages are built ahead of time now and
+    // have no failed state (tests/read-failure.test.ts), so the islands are its one home.
     const line = 'Something went wrong on our side. Please try again in a moment.';
     expect(islands).toMatch(
       new RegExp(`<p className="island-loading" role="alert">\\s*${line.replace(/\./g, '\\.')}`),
     );
-    expect(source('src/pages/gallery.astro')).toContain(line);
 
     expect(ProviderBoundary.getDerivedStateFromError()).toEqual({ failed: true });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -19,6 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createTestDatabase } from '../db/testing';
 import { importRecords, repositoryRecords } from '../db/import';
+import { loadDirectory } from '../db/snapshot';
 import { loadRecordSet } from '../src/data/source-db';
 import { SNAPSHOT_PATH, SNAPSHOT_VERSION, type Snapshot } from '../src/data/dataset';
 
@@ -34,6 +35,7 @@ const snapshot: Snapshot = {
   source: 'db',
   generatedAt: new Date().toISOString(),
   records,
+  directory: await loadDirectory(db as never, records),
 };
 
 mkdirSync(dirname(SNAPSHOT_PATH), { recursive: true });

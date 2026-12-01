@@ -30,6 +30,17 @@
  * (`tests/single-host-filter.test.ts`), so the rollback still renders the
  * TypeScript record unchanged.
  *
+ * ── TWO SECTIONS ─────────────────────────────────────────────────────────
+ *
+ * `records` is the record set above. `directory` is what the project and
+ * builder pages need and the record set does not hold: the Project
+ * Directory's cards and counts, each project page, each event's projects and
+ * each builder's row, read by the same functions that used to run per request
+ * (`loadDirectory()` in `db/snapshot.ts`). Every public page is now built
+ * from this file, so a reader or a crawler costs no database time. With
+ * `DATA_SOURCE=ts` the directory is empty: no project or builder page is
+ * written, and /projects/ says none are published yet.
+ *
  * ── WHY A FILE AND NOT A TOP-LEVEL AWAIT ─────────────────────────────────
  *
  * Because a module that awaits a database cannot be imported without one, and
@@ -49,6 +60,14 @@ import { join, resolve } from 'node:path';
 import { hostedByAniketSahu } from './host-filter';
 import { dataSourceName, type DataSourceName, type RecordSet } from './source';
 import { tsRecordSet } from './source-ts';
+// Types only, and relative: nothing from the server runs here, and the prebuild
+// loads this file through `tsx`, which does not apply the `@` alias.
+import type { PublicBuilderRow } from '../server/directory';
+import type {
+  ProjectListResult,
+  PublicProjectCard,
+  PublicProjectDetail,
+} from '../server/public/projects';
 
 /**
  * Where the prebuild writes its snapshot.
@@ -75,18 +94,83 @@ export const SNAPSHOT_PATH = resolve(
   'dataset.json',
 );
 
+/** A project page: the project, three neighbours, and how many public projects its event has. */
+export interface ProjectPageData {
+  project: PublicProjectDetail;
+  related: PublicProjectCard[];
+  eventTotal: number;
+}
+
+/** A builder page: the builder's row and their public projects. */
+export interface BuilderPageData {
+  builder: PublicBuilderRow;
+  projects: PublicProjectCard[];
+}
+
+/**
+ * What the project and builder pages are built from. JSON holds no `Date`, so
+ * `publishedAt`, `updatedAt` and `deletedAt` are ISO strings here; their types
+ * allow both.
+ */
+export interface PublicDirectory {
+  /**
+   * `listPublicProjects()` with no filter: the totals and the facets. `items`
+   * is emptied, because `cards` already holds every one of them.
+   */
+  archive: ProjectListResult;
+  /** `allPublicProjectCards()`: every public card, in the directory's default order. */
+  cards: PublicProjectCard[];
+  /** By project slug. Public projects only. */
+  projects: Record<string, ProjectPageData>;
+  /** By event id: the first twelve public projects built there, and the true count. */
+  events: Record<string, { items: PublicProjectCard[]; total: number }>;
+  /** By builder slug: published, clean and not deleted. Unlisted builders are here too. */
+  builders: Record<string, BuilderPageData>;
+}
+
+/** The directory of a build with no database (`DATA_SOURCE=ts`). */
+export const EMPTY_DIRECTORY: PublicDirectory = {
+  archive: {
+    items: [],
+    total: 0,
+    totalPublic: 0,
+    atEvents: 0,
+    page: 1,
+    pageCount: 1,
+    pageSize: 60,
+    query: {
+      events: [],
+      categories: [],
+      cities: [],
+      statuses: [],
+      has: [],
+      sort: 'event',
+      page: 1,
+    },
+    facets: { events: [], categories: [], cities: [], statuses: [], has: [] },
+    featuredAvailable: false,
+  },
+  cards: [],
+  projects: {},
+  events: {},
+  builders: {},
+};
+
 /** What the prebuild writes. Versioned so a stale shape fails loudly. */
 export interface Snapshot {
-  version: 1;
+  version: 2;
   source: DataSourceName;
   /** When the snapshot was taken. Reported by the build, never rendered. */
   generatedAt: string;
   records: RecordSet;
+  directory: PublicDirectory;
 }
 
-export const SNAPSHOT_VERSION = 1 as const;
+export const SNAPSHOT_VERSION = 2 as const;
 
 let cached: RecordSet | undefined;
+let cachedDirectory: PublicDirectory | undefined;
+let snapshot: Snapshot | undefined;
 
 /**
  * The record for this build.
@@ -97,11 +181,28 @@ let cached: RecordSet | undefined;
  */
 export function records(): RecordSet {
   if (cached) return cached;
-  const set = dataSourceName() === 'db' ? readSnapshot() : tsRecordSet();
-  // The single-host filter `loadLiveRecords()` applies, so a prerendered page
-  // never links to an event the live pages withhold. See `./host-filter`.
+  const set = dataSourceName() === 'db' ? readSnapshot().records : tsRecordSet();
+  // The single-host filter: this site is one ambassador's record, so an event
+  // nobody on it hosts gets no page and no link. See `./host-filter`.
   cached = { ...set, events: set.events.filter(hostedByAniketSahu) };
   return cached;
+}
+
+/**
+ * The project and builder pages' data for this build. Empty with
+ * `DATA_SOURCE=ts`, where there is no database to have read it from.
+ */
+export function directory(): PublicDirectory {
+  if (cachedDirectory) return cachedDirectory;
+  if (dataSourceName() !== 'db') return (cachedDirectory = EMPTY_DIRECTORY);
+  const found = readSnapshot().directory;
+  if (!found) {
+    throw new Error(
+      `The dataset snapshot at ${SNAPSHOT_PATH} has no directory section. ` +
+        `Delete it and re-run the build.`,
+    );
+  }
+  return (cachedDirectory = found);
 }
 
 /** Which source the current dataset came from. For build logs and tests. */
@@ -117,7 +218,8 @@ export function activeSource(): DataSourceName {
  * quietly renders from `src/data/*.ts` would report success having verified
  * nothing, and somebody would believe the database path worked.
  */
-function readSnapshot(): RecordSet {
+function readSnapshot(): Snapshot {
+  if (snapshot) return snapshot;
   let raw: string;
   try {
     raw = readFileSync(SNAPSHOT_PATH, 'utf8');
@@ -130,22 +232,23 @@ function readSnapshot(): RecordSet {
     );
   }
 
-  const snapshot = JSON.parse(raw) as Snapshot;
+  const parsed = JSON.parse(raw) as Snapshot;
 
-  if (snapshot.version !== SNAPSHOT_VERSION) {
+  if (parsed.version !== SNAPSHOT_VERSION) {
     throw new Error(
-      `The dataset snapshot at ${SNAPSHOT_PATH} is version ${String(snapshot.version)}; ` +
+      `The dataset snapshot at ${SNAPSHOT_PATH} is version ${String(parsed.version)}; ` +
         `this build expects ${SNAPSHOT_VERSION}. Delete it and re-run the build.`,
     );
   }
-  if (snapshot.source !== 'db') {
+  if (parsed.source !== 'db') {
     throw new Error(
-      `DATA_SOURCE=db but the snapshot was taken from "${snapshot.source}". ` +
+      `DATA_SOURCE=db but the snapshot was taken from "${parsed.source}". ` +
         `Delete ${SNAPSHOT_PATH} and re-run the build.`,
     );
   }
 
-  return snapshot.records;
+  snapshot = parsed;
+  return parsed;
 }
 
 /**
@@ -158,6 +261,11 @@ function readSnapshot(): RecordSet {
  */
 export function __setRecords(next: RecordSet | undefined): void {
   cached = next;
+}
+
+/** Replace the directory. TEST ONLY, for the same reason as `__setRecords`. */
+export function __setDirectory(next: PublicDirectory | undefined): void {
+  cachedDirectory = next;
 }
 
 /**

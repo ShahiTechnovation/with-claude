@@ -3,8 +3,10 @@ import Admin from '@/layouts/Admin.astro';
 import { pooledDb } from '@db/pool';
 import * as dbSchema from '@db/schema';
 import { desc, eq, inArray } from 'drizzle-orm';
-import { UUID } from '@/server/moderation';
+import { UUID, websiteNotTold } from '@/server/moderation';
 import { isAdmin } from '@/server/session';
+// The public site's sentences. That file imports nothing, so it is safe to load here.
+import { HIDDEN_NOT_TOLD } from '../../../../src/lib/website-update';
 
 export const prerender = false;
 
@@ -23,6 +25,15 @@ let found = false;
 let contentStatus = 'unknown';
 let moderationState = 'unknown';
 let entityName = 'Unknown Entity';
+/**
+ * The record as a moderator sees it on the website, hidden or not. The public
+ * pages are built ahead of time and are the same file for everybody, so they
+ * carry no moderator controls, and a hidden record has no public page at all:
+ * this address is the only way to it. It answers 404 to anyone who is not
+ * signed in on the website as a moderator.
+ */
+let moderatorView: string | null = null;
+const publicSite = process.env.PUBLIC_SITE_URL ?? 'https://www.withclaude.in';
 
 if (report.entityType === 'project') {
   const [project] = await db
@@ -34,6 +45,7 @@ if (report.entityType === 'project') {
     contentStatus = project.publicationStatus;
     moderationState = project.moderationState;
     entityName = project.title;
+    moderatorView = `${publicSite}/me/moderate/projects/${project.slug}/`;
   }
 } else if (report.entityType === 'builder') {
   const [builder] = await db
@@ -45,6 +57,7 @@ if (report.entityType === 'project') {
     contentStatus = builder.status;
     moderationState = builder.moderationState;
     entityName = builder.name;
+    moderatorView = `${publicSite}/me/moderate/builders/${builder.slug}/`;
   }
 } else if (report.entityType === 'media') {
   const [media] = await db
@@ -72,6 +85,11 @@ const canAct = isAdmin(Astro.locals.user?.role ?? '');
 // Taken down or held, so Restore applies and Restrict does not. `deleted` is media's.
 const held = ['restricted', 'removed', 'archived', 'deleted'].includes(moderationState);
 
+// The takedown just made did not reach the website: no rebuild could be started, so the page
+// stays up until someone starts one (`?website=not-told`, set by the moderation action route).
+// Only while the record is still held: after a restore there is nothing left to say.
+const notTold = held && websiteNotTold(Astro.url);
+
 function formatDate(date: Date) {
   return new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
@@ -81,6 +99,13 @@ function formatDate(date: Date) {
 ---
 
 <Admin title={`Report ${id.slice(0, 8)}`} active="/reports">
+  {
+    notTold && (
+      <p class="notice notice-error" role="alert">
+        {HIDDEN_NOT_TOLD}
+      </p>
+    )
+  }
   <div class="page-head">
     <h1>Report on {entityName}</h1>
     <p class="hint">
@@ -138,6 +163,19 @@ function formatDate(date: Date) {
     <h2>Entity: {report.entityType}</h2>
     {!found && <p class="hint">Entity not found.</p>}
     <dl class="meta-grid">
+      {
+        moderatorView && (
+          <>
+            <dt>On the website</dt>
+            <dd>
+              <a href={moderatorView} rel="noopener">
+                Open the moderator view
+              </a>
+              <span class="hint"> (sign in on the website as a moderator)</span>
+            </dd>
+          </>
+        )
+      }
       <dt>Current Status</dt>
       <dd><code>{contentStatus}</code></dd>
       {

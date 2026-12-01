@@ -50,6 +50,7 @@ import { PRIVATE_VENUE_NAME, isVenuePlaceholder } from '../../lib/event-display'
 import { canonicalCityName, classifyIndia } from './india';
 import { isCancelledStatus, type EventSource, type NormalizedEvent } from './source';
 import { attributeIngestedEvent, loadAmbassadorIdentities } from './hosts';
+import { requestRebuild } from '../rebuild';
 
 export type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -232,7 +233,14 @@ function log(event: string, fields: Record<string, string | number | boolean>): 
  * whose job is to report what happened, including when the answer is "nothing,
  * the feed was down".
  */
-export async function syncSource(source: EventSource, db: AnyDatabase): Promise<SyncSummary> {
+export async function syncSource(
+  source: EventSource,
+  db: AnyDatabase,
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
+): Promise<SyncSummary> {
+  /** Events this run wrote to the public table. `summary.promoted` also counts the unchanged ones. */
+  let promotedNow = 0;
   const summary: SyncSummary = {
     source: source.key,
     mode: source.syncMode,
@@ -649,6 +657,7 @@ export async function syncSource(source: EventSource, db: AnyDatabase): Promise<
       if (eventId) {
         settled.push({ recordId: record.id, hash: row.hash, eventId });
         summary.promoted += 1;
+        promotedNow += 1;
       } else {
         log('sync.promote-failed', { source: source.key, externalId: row.event.externalId });
       }
@@ -678,14 +687,19 @@ export async function syncSource(source: EventSource, db: AnyDatabase): Promise<
   }
 
   // Events promoted before end times were stored never pass through promote() again; fill them with its guards.
-  await db.execute(sql`
+  // An end time changes what the event's page says (its hours, and when it turns "Past"), so
+  // the rows it fills count toward this run's rebuild.
+  const filled = (await db.execute(sql`
     update events e
        set end_time = (r.ends_at at time zone 'Asia/Kolkata')::time, updated_at = ${now}
       from event_source_records r
      where r.event_id = e.id and r.source_id = ${sourceRow.id} and r.state = 'promoted'
        and e.source_id = ${sourceRow.id} and e.content_authority <> 'baserow' and e.end_time is null
        and (r.ends_at at time zone 'Asia/Kolkata')::date = e.date
-       and (r.ends_at at time zone 'Asia/Kolkata')::time > e.start_time`);
+       and (r.ends_at at time zone 'Asia/Kolkata')::time > e.start_time
+    returning e.id`)) as unknown as { rows?: unknown[] } | unknown[];
+  // `rows` from the Neon, node-postgres and PGlite drivers; a bare list from any other.
+  const endTimesFilled = (Array.isArray(filled) ? filled : (filled.rows ?? [])).length;
 
   /**
    * ── PHASE 5: WHO RAN THEM ────────────────────────────────────────────────
@@ -839,6 +853,18 @@ export async function syncSource(source: EventSource, db: AnyDatabase): Promise<
     },
     note: `${source.key} (${source.syncMode})`,
   });
+
+  /**
+   * The public pages are built ahead of time, so an event this run wrote,
+   * withdrew, gave a host or gave an end time shows after a rebuild. A quiet
+   * run (the usual night: every row unchanged) asks for none. This is also
+   * why the sync no longer has to finish before the nightly rebuild starts:
+   * Hobby crons fire anywhere inside an hour, and a sync that lands after it
+   * asks for its own.
+   */
+  if (promotedNow + summary.withdrawn + summary.hostsMatched + endTimesFilled > 0) {
+    await rebuild({}, { db });
+  }
 
   return summary;
 }

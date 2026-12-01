@@ -307,3 +307,40 @@ export function mediaModerationPatch(
   const write = moderationWrite('media', action, actorId, now);
   return write ? (write.columns as MediaModerationPatch) : null;
 }
+
+// =========================================================================
+// A TAKEDOWN THE WEBSITE WAS NOT TOLD ABOUT
+// =========================================================================
+
+/**
+ * How the page this redirects back to learns that a takedown did not reach
+ * the website: `?website=not-told`. The record is hidden in the database, but
+ * no rebuild was started, so its page stays up with nothing on its way to take
+ * it down. The report page and the moderation dashboard print the sentence. A
+ * word in the address and nothing else: the limiter's detail stays in the log.
+ */
+export const WEBSITE_FLAG = 'website';
+export const NOT_TOLD = 'not-told';
+
+/**
+ * `target` with the flag set, or cleared. Left exactly as it came when there
+ * is nothing to change, and when it cannot be read as an address.
+ */
+export function backTo(target: string, notTold: boolean): string {
+  try {
+    const url = new URL(target, 'http://admin.invalid');
+    if (!notTold && !url.searchParams.has(WEBSITE_FLAG)) return target;
+    if (notTold) url.searchParams.set(WEBSITE_FLAG, NOT_TOLD);
+    else url.searchParams.delete(WEBSITE_FLAG);
+    return /^[a-z][a-z0-9+.-]*:/i.test(target)
+      ? url.href
+      : `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return target;
+  }
+}
+
+/** Whether the page was reached from a takedown that did not reach the website. */
+export function websiteNotTold(url: URL): boolean {
+  return url.searchParams.get(WEBSITE_FLAG) === NOT_TOLD;
+}

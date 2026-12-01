@@ -3,8 +3,19 @@ import { guardPage, privateHeaders } from '@/server/http/page-guard';
 import AuthRequired from '@/components/AuthRequired.astro';
 import AccountNavTabs from '@/components/AccountNavTabs.astro';
 import Base from '@/layouts/Base.astro';
-import { citySlugFor, getBuilderSlug } from '@/server/members/profile';
+import {
+  hasPage,
+  HELD,
+  isLive,
+  mayStillShow,
+  pending,
+  STAYS,
+  UPDATING,
+  type OnWebsite,
+} from '@/lib/website-update';
+import { citySlugFor, ownBuilder } from '@/server/members/profile';
 import { missingForPublish } from '@/server/members/publish';
+import { builderOnWebsite } from '@/server/public/pages';
 import { isPlaceholderUsername } from '@/server/members/username';
 import { cityName as cityNameFor } from '@/data';
 
@@ -13,10 +24,19 @@ export const prerender = false;
 const guard = await guardPage(Astro);
 let builderSlug: string | null = null;
 let cityName = '';
+// What this deployment's pages show of the profile (src/lib/website-update.ts).
+let site: OnWebsite = 'absent';
+// A published profile moderators hold: no rebuild will put it on the website.
+let held = false;
 
 if (guard.ok) {
   privateHeaders(Astro);
-  builderSlug = await getBuilderSlug(guard.member.id, guard.db);
+  const builder = await ownBuilder(guard.member.id, guard.db);
+  builderSlug = builder?.slug ?? null;
+  if (builder && guard.profile.publishedAt) {
+    site = builderOnWebsite({ ...builder, visibility: guard.profile.visibility });
+    held = !builder.isPublic;
+  }
   if (guard.profile.cityId) {
     cityName = cityNameFor(await citySlugFor(guard.profile.cityId, guard.db));
   }
@@ -26,13 +46,21 @@ const isPublished = guard.ok && Boolean(guard.profile.publishedAt);
 const blockers = guard.ok ? missingForPublish(guard.profile) : [];
 /** A new member's `m-<hex>` shell handle is not a name to show. */
 const hasUsername = guard.ok && !isPlaceholderUsername(guard.profile.username);
-// The dashboard's own labels (me/index.astro).
-const visibilityLabel =
-  guard.ok && isPublished && builderSlug
-    ? guard.profile.visibility === 'unlisted'
-      ? 'Live · unlisted'
-      : 'Live · listed'
+// The dashboard's own labels (me/index.astro). This row is where a member reads whether the
+// profile is listed, so "Updating" says that too.
+const visibilityLabel = held
+  ? HELD
+  : guard.ok && isPublished && builderSlug
+    ? isLive(site)
+      ? guard.profile.visibility === 'unlisted'
+        ? 'Live · unlisted'
+        : 'Live · listed'
+      : guard.profile.visibility === 'unlisted'
+        ? `${UPDATING} · unlisted`
+        : `${UPDATING} · listed`
     : 'Not public yet';
+// Under "Updating", as the dashboard has it: what the website will show, and to reload to check.
+const updatingNote = !held && isPublished && builderSlug ? pending(site) : '';
 ---
 
 <Base title="Your Builder Passport" description="View your profile." active="/me" noindex>
@@ -91,7 +119,23 @@ const visibilityLabel =
           )}
           <div class="pp-field">
             <dt>Visibility</dt>
-            <dd>{visibilityLabel}</dd>
+            <dd>
+              {visibilityLabel}
+              {/* A held profile's page is served until the takedown's rebuild lands: say so here
+                  too, as /me/ and the editor do. Only while it may still be showing. */}
+              {held && mayStillShow(site) && (
+                <>
+                  <br />
+                  {STAYS}
+                </>
+              )}
+              {updatingNote && (
+                <>
+                  <br />
+                  {updatingNote}
+                </>
+              )}
+            </dd>
           </div>
           {guard.profile.website && (
             <div class="pp-field">
@@ -110,7 +154,7 @@ const visibilityLabel =
           <a href="/me/profile/edit/" class="button button--primary">
             {isPublished ? 'Edit profile' : 'Complete & publish'}
           </a>
-          {isPublished && builderSlug && (
+          {isPublished && builderSlug && !held && hasPage(site) && (
             <a href={`/builders/${builderSlug}/`} class="button">
               View public profile →
             </a>

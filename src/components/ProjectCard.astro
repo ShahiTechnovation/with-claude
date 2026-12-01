@@ -14,7 +14,7 @@ import { projectIcon } from '@/lib/project-icon';
 
 type Props = CardProps;
 
-const { slug, title, team, text, links = {}, size = 'md', level = 'h3' } = Astro.props;
+const { slug, title, team, text, links = {}, size = 'md', level = 'h3', data = {} } = Astro.props;
 const Heading = level;
 const svg = projectIcon(slug);
 const VISIBLE: Record<'live' | 'repo', string> = { live: 'Live', repo: 'Code' };
@@ -30,7 +30,7 @@ const actions = [
   }));
 ---
 
-<article class:list={['pcard', `is-${size}`]}>
+<article class:list={['pcard', `is-${size}`]} {...data}>
   <div class="pcard-head">
     {
       svg ? (

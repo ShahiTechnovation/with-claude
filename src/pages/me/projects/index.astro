@@ -4,7 +4,9 @@ import { guardPage, privateHeaders } from '@/server/http/page-guard';
 import AuthRequired from '@/components/AuthRequired.astro';
 import AccountNavTabs from '@/components/AccountNavTabs.astro';
 import Base from '@/layouts/Base.astro';
+import { hasPage, isLive, mayStillShow, pending, staysLine, UPDATING } from '@/lib/website-update';
 import { getMemberProjects } from '@/server/members/projects';
+import { projectOnWebsite } from '@/server/public/pages';
 
 export const prerender = false;
 
@@ -12,23 +14,60 @@ const guard = await guardPage(Astro);
 const projects = guard.ok ? await getMemberProjects(guard.member.id, guard.db) : [];
 if (guard.ok) privateHeaders(Astro);
 
+const held = (state: string) => ['restricted', 'removed', 'archived'].includes(state);
+
+/**
+ * The public pages are built ahead of time, so the database and the website
+ * can differ until the next rebuild. Each project carries what this
+ * deployment's pages show of it, and a line when the two differ: a published
+ * one the website does not show as it is now, and one that is no longer
+ * public and may still be showing (src/lib/website-update.ts). The second
+ * also says what its owner can do if that cannot wait, unless moderators hold
+ * it: then the takedown is theirs.
+ */
+const rows = projects.map((p) => {
+  const site = projectOnWebsite(p);
+  const isPublic = p.publicationStatus === 'published' && !held(p.moderationState);
+  // A draft only "stays" when its old page is known to be there; a takedown, whenever it may be.
+  const lingers = p.publicationStatus === 'draft' ? hasPage(site) : mayStillShow(site);
+  const differs = isPublic
+    ? isLive(site)
+      ? ''
+      : [`${UPDATING}.`, pending(site)].filter(Boolean).join(' ')
+    : lingers
+      ? staysLine(held(p.moderationState))
+      : '';
+  return { ...p, site, isPublic, differs };
+});
+
+// A group's note is true of every project in it, or it is the shorter one. "On the projects
+// archive now" is not true of a published project moderators hold, page gone or not.
 const groups = [
-  { status: 'draft', title: 'Drafts', note: 'Only you and your collaborators can see these.' },
-  { status: 'published', title: 'Published', note: 'On the projects archive now.' },
+  {
+    status: 'draft',
+    title: 'Drafts',
+    note: 'Only you and your collaborators can see these.',
+    unsure: '',
+  },
+  { status: 'published', title: 'Published', note: 'On the projects archive now.', unsure: '' },
   {
     status: 'archived',
     title: 'Archived',
     note: 'Off the website. Restore one to bring it back as a draft.',
+    unsure: 'Restore one to bring it back as a draft.',
   },
 ]
-  .map((g) => ({ ...g, items: projects.filter((p) => p.publicationStatus === g.status) }))
+  .map((g) => {
+    const items = rows.filter((p) => p.publicationStatus === g.status);
+    const unsure = items.some((p) => p.differs || (g.status === 'published' && !p.isPublic));
+    return { ...g, items, note: unsure ? g.unsure : g.note };
+  })
   .filter((g) => g.items.length > 0);
 const ROLE: Record<string, string> = {
   owner: 'Owner',
   collaborator: 'Collaborator',
   contributor: 'Credited',
 };
-const held = (state: string) => ['restricted', 'removed', 'archived'].includes(state);
 ---
 
 <Base title="Your projects" description="Your projects." active="/me" noindex>
@@ -59,7 +98,7 @@ const held = (state: string) => ['restricted', 'removed', 'archived'].includes(s
             <section class="panel" aria-labelledby={`g-${g.status}`}>
               <div class="panel-head">
                 <h2 id={`g-${g.status}`}>{`${g.title} (${g.items.length})`}</h2>
-                <span class="panel-hint">{g.note}</span>
+                {g.note && <span class="panel-hint">{g.note}</span>}
               </div>
               <ul class="plist">
                 {g.items.map((p) => (
@@ -72,7 +111,8 @@ const held = (state: string) => ['restricted', 'removed', 'archived'].includes(s
                     {held(p.moderationState) && (
                       <span class="status-badge status-badge--held">Held by moderators</span>
                     )}
-                    {p.publicationStatus === 'published' && !held(p.moderationState) && (
+                    {p.differs && <span class="plist-public">{p.differs}</span>}
+                    {p.isPublic && hasPage(p.site) && (
                       <a class="plist-public" href={`/projects/${p.slug}/`}>
                         Public page
                       </a>

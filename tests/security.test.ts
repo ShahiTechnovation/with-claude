@@ -263,14 +263,17 @@ describe('the site stays static', () => {
 
     for (const route of dynamic) {
       const isApi = route.startsWith('src/pages/api/');
+      // The account area, which holds the moderator's view of a project or a builder.
       const isAccount = route.startsWith('src/pages/me/');
-      const isDetail = route.startsWith('src/pages/projects/') || route.startsWith('src/pages/builders/') || route.startsWith('src/pages/cities/') || route.startsWith('src/pages/events/') || route.startsWith('src/pages/ambassadors/') || route.endsWith('discover.astro');
-      const isSitemap = route === 'src/pages/sitemap.xml.ts';
-      // The homepage and the gallery read live data so they can never disagree
-      // with the directory and event pages they link to.
-      const isHome = route === 'src/pages/index.astro' || route === 'src/pages/not-found.astro';
-      const isGallery = route === 'src/pages/gallery.astro';
-      expect(isApi || isAccount || isDetail || isSitemap || isHome || isGallery, `${route} is a public page rendered on demand`).toBe(true);
+      // What an on-demand route rewrites to when it has nothing to show.
+      const isNotFound = route === 'src/pages/not-found.astro';
+      // Nothing else. The homepage, the directory, the event, city, ambassador,
+      // builder and project pages, the gallery, search and the sitemap were
+      // all rendered on demand for a while, and each crawler visit read the
+      // database: they are files again.
+      expect(isApi || isAccount || isNotFound, `${route} is a public page rendered on demand`).toBe(
+        true,
+      );
     }
   });
 

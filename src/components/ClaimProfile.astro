@@ -4,25 +4,24 @@
  *
  * ── WHY THIS RENDERS THE SAME FOR EVERYONE ───────────────────────────────
  *
- * `/builders/[slug]` is rendered on the server but publicly cached on the CDN
- * (`publicCache`), so the page cannot know who is reading it — that is what
- * makes it cacheable and it is worth keeping.
+ * `/builders/[slug]` is built ahead of time and served as a file, so the page
+ * cannot know who is reading it.
  * So the control is rendered identically for every visitor and the browser
  * decides what to do when it is pressed:
  *
  *   signed in     → POST the claim, show the answer in place
  *   not signed in → open the authenticated profile route and sign in
  *
- * The alternative, a personalised render per visitor, would give up that cache
- * to save one redirect.
+ * The alternative, a personalised render per visitor, would put a function and
+ * a database read behind every profile view to save one redirect.
  *
  * ── WHY IT IS ONLY SHOWN ON UNCLAIMED RECORDS ────────────────────────────
  *
  * `owned` comes from the page's own dataset, so a record somebody already
  * owns simply does not render this. That is a display decision, not a security
  * one — the endpoint refuses a claim on an owned record regardless, because a
- * stale CDN page must never be the thing standing between somebody and another
- * person's profile.
+ * page built before the claim must never be the thing standing between
+ * somebody and another person's profile.
  */
 interface Props {
   slug: string;
