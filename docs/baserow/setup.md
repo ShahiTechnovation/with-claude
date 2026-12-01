@@ -287,17 +287,30 @@ sign payloads, so the secret header over HTTPS is the authentication. The
 handler ignores row contents in the payload and re-reads each row from the
 API, so a stale or forged payload can at most cause a re-read.
 
+The handler answers as soon as the call's jobs are saved in Neon, and the
+sync runs after the answer, handed to Vercel's `waitUntil`. A run can take
+longer than Baserow waits: a sleeping database, then the deploy hook (about
+10 s on 1 Dec 2026). Baserow's configuration docs give its defaults: wait 5 s
+for an answer, and switch a webhook off after 8 failed calls in a row.
+Neither was checked on this workspace. The answer then says
+`"processed": null, "deferred": true`, and the run itself is on the admin's
+Content sync page. Without Vercel's request context (local dev, tests) the
+handler runs the sync first and answers with its counts.
+
 **Verify before relying on it:** use Baserow's *Trigger test webhook* and
 check the admin's Content sync page. The handler expects `table_id`,
 `event_type` (`rows.created|rows.updated|rows.deleted`) and `items[].id`
 and/or `row_ids`; if the live payload differs, `parseWebhook()` answers 422
-and the call is visible in Baserow's webhook log.
+and the call is visible in Baserow's webhook log. In Vercel's logs, a call
+answered before its sync has the line
+`[baserow] webhook: answered before the sync`. Without that line, a call
+that queued jobs waited for its sync.
 
 ## 6. Freshness — what is and is not promised
 
 | Situation | When the site reflects an edit |
 | --- | --- |
-| Webhook delivered, queue healthy | The webhook request itself processes the job (≤ 8 s budget), then the site's next rebuild: about 2 minutes on 1 Dec 2026. `docs/caching.md` has when a rebuild is held back. |
+| Webhook delivered, queue healthy | The webhook is answered once its jobs are queued, and the sync runs after the answer (≤ 8 s budget), then the site's next rebuild: about 2 minutes on 1 Dec 2026. `docs/caching.md` has when a rebuild is held back. |
 | Webhook delivered but the slice ran out of time | The next webhook, the daily reconciliation, or *Process queue now*. |
 | Webhook dropped (Baserow's pending-call limit, retries exhausted) | The **daily** reconciliation (`/api/cron/baserow-reconcile`, 21:15 UTC), or *Reconcile now* in the admin. The current Vercel plan's crons are daily, so a dropped webhook can take **up to a day** to repair on its own. |
 | Moderator restricts a project | Immediately in Neon; off public pages after one rebuild, which is never held back: about 2 minutes on 1 Dec 2026. Baserow cannot override it. |
