@@ -19,7 +19,8 @@ describe('the masthead', () => {
   const masthead = source('src/components/Masthead.astro');
 
   it('links the logo home and Projects to the directory', () => {
-    // `/` everywhere except projects.withclaude.in, where `/` is the directory.
+    // `/` on every host that serves a page. projects.withclaude.in serves none
+    // now (it only redirects to www), so `homeHref` answers `/` wherever this renders.
     expect(masthead).toContain('const home = homeHref(Astro.url.hostname);');
     expect(masthead).toMatch(/<a href=\{home\} class="brand"/);
     expect(masthead).toContain("{ href: '/projects/', label: 'Projects' }");

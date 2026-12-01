@@ -571,8 +571,18 @@ describe('the sync', () => {
       .where(eq(schema.events.externalId, 'evt-old-day'));
 
     // Nothing in the feed changed, so promote() does not run again.
-    expect(await syncSource(source, db)).toMatchObject({ ok: true, unchanged: 3, withdrawn: 0 });
+    const rebuild = vi.fn(async () => ({ triggered: true }) as const);
+    expect(await syncSource(source, db, rebuild)).toMatchObject({
+      ok: true,
+      unchanged: 3,
+      withdrawn: 0,
+    });
     expect((await eventRow('evt-old-day')).endTime).toBe('18:00:00');
+    // An end time changes what the event's page says, so this run asks for a rebuild although
+    // every feed row was unchanged. The next run fills nothing and asks for none.
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith({}, { db });
+    await syncSource(source, db, rebuild);
+    expect(rebuild).toHaveBeenCalledTimes(1);
     // The same guards as promote(): no end on a later day, and never a curated event.
     expect((await eventRow('evt-old-night')).endTime).toBeNull();
     const [curated] = await db
@@ -580,6 +590,58 @@ describe('the sync', () => {
       .from(schema.events)
       .where(eq(schema.events.slug, 'curated-full-day'));
     expect(curated.endTime).toBeNull();
+  });
+
+  // The public pages are built ahead of time, so a sync asks for a rebuild: an ordinary one,
+  // naming no member, and only when the run changed something a visitor can see.
+  it('asks for a rebuild when a run wrote or withdrew an event, and for none when nothing changed', async () => {
+    const key = 'test:rebuild-trigger';
+    const rebuild = vi.fn(
+      async (_options?: unknown, _deps?: unknown) => ({ triggered: true }) as const,
+    );
+    const run = (events: NormalizedEvent[]) =>
+      syncSource(new ManualEventSource(events, { key, complete: true }), db, rebuild);
+    const first = event({ externalId: 'evt-trigger-1', title: 'Bhopal | Trigger One' });
+
+    // A new event is promoted: one call.
+    expect(await run([first])).toMatchObject({ ok: true, created: 1, promoted: 1 });
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith({}, { db });
+
+    // The usual night: the same feed again. `promoted` still says 1, and nothing was written.
+    expect(await run([first])).toMatchObject({ ok: true, unchanged: 1, promoted: 1 });
+    expect(rebuild).toHaveBeenCalledTimes(1);
+
+    // The organiser renames it: written again.
+    expect(await run([{ ...first, title: 'Bhopal | Trigger One, renamed' }])).toMatchObject({
+      updated: 1,
+    });
+    expect(rebuild).toHaveBeenCalledTimes(2);
+
+    // It leaves the feed before it starts: withdrawn.
+    expect(await run([])).toMatchObject({ ok: true, withdrawn: 1 });
+    expect(rebuild).toHaveBeenCalledTimes(3);
+    // And is not withdrawn a second time.
+    expect(await run([])).toMatchObject({ ok: true, withdrawn: 0 });
+    expect(rebuild).toHaveBeenCalledTimes(3);
+    for (const [options] of rebuild.mock.calls) expect(options).toEqual({});
+  });
+
+  it('a run that only stages a foreign event asks for none', async () => {
+    const rebuild = vi.fn(async () => ({ triggered: true }) as const);
+    const source = new ManualEventSource(
+      [
+        event({
+          externalId: 'evt-trigger-foreign',
+          title: 'Tallinn | Claude',
+          location: 'Telliskivi 60, Tallinn, Estonia',
+          latitude: 59.44,
+          longitude: 24.73,
+        }),
+      ],
+      { key: 'test:rebuild-foreign', complete: true },
+    );
+    expect(await syncSource(source, db, rebuild)).toMatchObject({ rejected: 1, promoted: 0 });
+    expect(rebuild).not.toHaveBeenCalled();
   });
 
   it('never publishes a foreign event', async () => {

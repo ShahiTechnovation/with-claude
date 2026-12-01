@@ -6,14 +6,30 @@
  */
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CommunityEvent } from '../src/data/types';
 import { tsRecordSet } from '../src/data/source-ts';
+import { relativeDay } from '../src/lib/datetime';
 
 describe('the event pages', () => {
-  it('an event page whose projects could not be read is never stored by the CDN', () => {
+  /**
+   * The event page is built ahead of time. Its projects come from the
+   * prebuild's snapshot, where a read that fails stops the build: so the page
+   * has no "could not load" state, reads no request and sets no cache header.
+   */
+  it('is built ahead of time, one page per public event, with its projects from the snapshot', () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8').replace(/\r\n/g, '\n');
-    expect(page).toMatch(
-      /eventProjects\(event\.id, 12\)\.catch\([\s\S]{0,500}privateCache\(Astro, false\);\s*projectsFailed = true;/,
+    expect(page).not.toMatch(/export const prerender/);
+    expect(page).toContain(
+      'return publicPaths().events.map(({ slug }) => ({ params: { slug } }));',
+    );
+    expect(page).toContain('const built = eventProjects(event.id);');
+    expect(page).not.toMatch(
+      /projectsFailed|logReadFailure|privateCache|publicCache|Astro\.(request|response|rewrite)/,
+    );
+    // The snapshot holds the twelve the page may show, and the true count beside them.
+    expect(readFileSync('db/snapshot.ts', 'utf8')).toMatch(
+      /const EVENT_PAGE_PROJECTS = 12;[\s\S]*publicProjectsForEvent\(db, id, EVENT_PAGE_PROJECTS\),\s*publicProjectCountForEvent\(db, id\),/,
     );
   });
 
@@ -28,12 +44,6 @@ describe('the event pages', () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
     expect(page).toMatch(/const entry = isForthcoming\(event\)\s*\?/);
     expect(page).toMatch(/: venue\s*\?\s*`At \$\{venue\}\.`\s*:\s*'';/);
-  });
-
-  it('when the projects cannot be read, the page points to every project', () => {
-    const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
-    expect(page).toContain('<a href="/projects/">See all projects</a>');
-    expect(page).not.toContain('Try the Project Directory');
   });
 
   it('the joint after the projects cards is trimmed on both sides, so no empty band opens', () => {
@@ -123,5 +133,160 @@ describe('the event pages', () => {
     expect(record).not.toMatch(/<span class="erow-plate"/);
     expect(record).toContain("class:list={['erow', !row.plate && 'no-plate']}");
     expect(record).toMatch(/\.erow\.no-plate \{\s*grid-template-columns: minmax\(0, 1fr\) auto;/);
+  });
+});
+
+/**
+ * A prebuilt page says "Upcoming, in 3 days" as of its build. `event-clock.ts`
+ * corrects the label, the day count and the Register button from the
+ * visitor's clock, with the functions the build used. It runs here against a
+ * small stand-in for the two pieces of markup that carry the hooks.
+ */
+describe('the event clock', () => {
+  type Hook = 'label' | 'when' | 'chip' | 'register';
+  const SELECTOR: Record<string, Hook> = {
+    '[data-clock-label]': 'label',
+    '[data-clock-when]': 'when',
+    '[data-clock-chip]': 'chip',
+    '[data-clock-register]': 'register',
+  };
+
+  /** One `[data-event-clock]` root: the event page's head (`pip`) or the home feature (`chip`). */
+  function root(dataset: Record<string, string>, hooks: Hook[], pip = false) {
+    const removed: Hook[] = [];
+    const elements = Object.fromEntries(
+      hooks.map((hook) => [
+        hook,
+        {
+          textContent: 'as built',
+          className: pip && hook === 'label' ? 'pip pip-next' : '',
+          classList: { contains: (name: string) => pip && hook === 'label' && name === 'pip' },
+          remove: () => removed.push(hook),
+        },
+      ]),
+    );
+    return {
+      dataset,
+      elements,
+      removed,
+      querySelector: (selector: string) => elements[SELECTOR[selector]!] ?? null,
+    };
+  }
+
+  async function run(now: string, roots: ReturnType<typeof root>[]) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    vi.stubGlobal('document', { querySelectorAll: () => roots });
+    vi.resetModules();
+    await import('../src/scripts/event-clock');
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // 6 December 2026, 10:00 to 17:00 IST.
+  const event = { date: '2026-12-06', start: '10:00', end: '17:00' };
+  const date = event.date as CommunityEvent['date'];
+
+  it("counts the days from the visitor's clock, not from the build", async () => {
+    const page = root(event, ['label', 'when', 'register'], true);
+    const feature = root(event, ['chip', 'register']);
+    await run('2026-12-03T12:00:00+05:30', [page, feature]);
+
+    expect(page.elements.label!.textContent).toBe('Upcoming');
+    expect(page.elements.label!.className).toBe('pip pip-next');
+    expect(page.elements.when!.textContent).toBe('in 3 days');
+    expect(feature.elements.chip!.textContent).toBe('In 3 days');
+    expect([...page.removed, ...feature.removed]).toEqual([]);
+    expect(page.elements.when!.textContent).toBe(
+      relativeDay(date, new Date('2026-12-03T12:00:00+05:30')),
+    );
+  });
+
+  it('says "Happening now" during the event and keeps Register', async () => {
+    const page = root(event, ['label', 'when', 'register'], true);
+    const feature = root(event, ['chip', 'register']);
+    await run('2026-12-06T12:00:00+05:30', [page, feature]);
+
+    expect(page.elements.label!.textContent).toBe('Happening now');
+    expect(page.elements.label!.className).toBe('pip pip-live');
+    // The page read "Happening now today": the label already says which day it is.
+    expect(page.removed).toEqual(['when']);
+    expect(feature.elements.chip!.textContent).toBe('Happening now');
+    expect(feature.removed).toEqual([]);
+  });
+
+  it('says "Today" on the morning of the event, once', async () => {
+    const page = root(event, ['label', 'when', 'register'], true);
+    const feature = root(event, ['chip', 'register']);
+    await run('2026-12-06T08:00:00+05:30', [page, feature]);
+
+    expect(page.elements.label!.textContent).toBe('Today');
+    expect(page.removed).toEqual(['when']);
+    expect(feature.elements.chip!.textContent).toBe('Today');
+    expect(feature.removed).toEqual([]);
+
+    // The build does the same: a page built on the day prints no relative day.
+    expect(readFileSync('src/pages/events/[slug].astro', 'utf8')).toContain(
+      "{lifecycle !== 'cancelled' && !labelSaysToday(lifecycle) && (",
+    );
+  });
+
+  it('says "Past" after the event and takes Register away, on its page and on the home feature', async () => {
+    const page = root(event, ['label', 'when', 'register'], true);
+    const feature = root(event, ['chip', 'register']);
+    await run('2026-12-06T17:00:00+05:30', [page, feature]);
+
+    expect(page.elements.label!.textContent).toBe('Past');
+    expect(page.elements.label!.className).toBe('pip pip-archive');
+    expect(page.removed.sort()).toEqual(['register', 'when']);
+    expect(feature.elements.chip!.textContent).toBe('Past');
+    expect(feature.removed).toEqual(['register']);
+  });
+
+  it('gives an event with no end time two hours, as the build does', async () => {
+    const open = root({ date: event.date, start: event.start }, ['label'], true);
+    await run('2026-12-06T11:59:00+05:30', [open]);
+    expect(open.elements.label!.textContent).toBe('Happening now');
+
+    const over = root({ date: event.date, start: event.start }, ['label'], true);
+    await run('2026-12-06T12:00:00+05:30', [over]);
+    expect(over.elements.label!.textContent).toBe('Past');
+  });
+
+  it('never turns a cancelled event into "Past", and takes Register away from a sold-out one', async () => {
+    const cancelled = root({ ...event, override: 'cancelled' }, ['label', 'register'], true);
+    const soldOut = root({ ...event, override: 'sold-out' }, ['chip', 'register']);
+    await run('2026-12-09T12:00:00+05:30', [cancelled]);
+    expect(cancelled.elements.label!.textContent).toBe('Cancelled');
+    expect(cancelled.elements.label!.className).toBe('pip pip-closed');
+
+    await run('2026-12-03T12:00:00+05:30', [soldOut]);
+    expect(soldOut.elements.chip!.textContent).toBe('Sold out');
+    expect(soldOut.removed).toEqual(['register']);
+  });
+
+  it('is wired to both places an event shows its state, with the hooks it reads', () => {
+    const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
+    const feature = readFileSync('src/components/EventFeature.astro', 'utf8');
+    for (const file of [page, feature]) {
+      expect(file).toMatch(
+        /data-event-clock\s+data-date=\{event\.date\}\s+data-start=\{event\.startTime\}\s+data-end=\{event\.endTime\}\s+data-override=\{event\.statusOverride\}/,
+      );
+      expect(file).toMatch(/<script>\s*import '@\/scripts\/event-clock';\s*<\/script>/);
+      expect(file).toContain('data-clock-register');
+    }
+    expect(page).toContain('data-clock-label');
+    expect(page).toContain('data-clock-when');
+    expect(feature.match(/<span data-clock-chip>\{chip\}<\/span>/g)).toHaveLength(2);
+    // One script, and it asks the build's own functions rather than a copy of their rules.
+    const script = readFileSync('src/scripts/event-clock.ts', 'utf8');
+    expect(script).toContain(
+      "import { labelSaysToday, lifecycleLabel, lifecycleOf, lifecycleTone } from '@/lib/status';",
+    );
+    expect(script).toContain("import { relativeDay } from '@/lib/datetime';");
+    expect(page).not.toContain('data-event-end');
   });
 });

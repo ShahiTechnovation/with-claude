@@ -43,8 +43,9 @@ describe('the profile editor', () => {
     expect(guard).toBeGreaterThan(-1);
     // Before the PATCH, with the readiness list's wording, focusing the field and not saving.
     expect(guard).toBeLessThan(save.indexOf('account.fetch('));
+    // `null` is "refused": a save that went through answers with when it will show.
     expect(save.slice(guard, save.indexOf('const body'))).toContain(
-      "focusId.current = 'pe-username'; setFieldErrors({ username: 'Choose a username' }); return false;",
+      "focusId.current = 'pe-username'; setFieldErrors({ username: 'Choose a username' }); return null;",
     );
     expect(profile).toContain("!f.username.trim() && 'Choose a username'");
   });

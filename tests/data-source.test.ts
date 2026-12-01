@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dataSourceName } from '../src/data/source';
 import { readUrl } from '../db/snapshot';
-import { SNAPSHOT_VERSION, type Snapshot } from '../src/data/dataset';
+import { EMPTY_DIRECTORY, SNAPSHOT_VERSION, type Snapshot } from '../src/data/dataset';
 
 describe('choosing a source', () => {
   it('defaults to the TypeScript record', () => {
@@ -99,7 +99,17 @@ describe('the snapshot', () => {
       version: SNAPSHOT_VERSION,
       source: 'ts',
       generatedAt: new Date().toISOString(),
-      records: { ambassadors: [], builders: [], cities: [], events: [], guides: [], projects: [], stories: [], useCases: [] },
+      records: {
+        ambassadors: [],
+        builders: [],
+        cities: [],
+        events: [],
+        guides: [],
+        projects: [],
+        stories: [],
+        useCases: [],
+      },
+      directory: EMPTY_DIRECTORY,
     } satisfies Snapshot);
 
     expect(() => mod.records()).toThrow(/taken from "ts"/);
@@ -140,6 +150,64 @@ describe('the snapshot', () => {
     expect(first.cities).toHaveLength(1);
     // Memoized: a build renders ~90 pages off one load, not ninety loads.
     expect(second).toBe(first);
+  });
+
+  /**
+   * The snapshot's second section: what the project and builder pages are
+   * built from. Version 2 added it, so a version 1 file (records only) is
+   * refused by the version check above rather than building a site with no
+   * project pages.
+   */
+  it('reads the directory from the same snapshot, once', async () => {
+    const directory = { ...EMPTY_DIRECTORY, cards: [{ slug: 'a-project' }] };
+    const mod = await withSnapshot({
+      version: SNAPSHOT_VERSION,
+      source: 'db',
+      generatedAt: new Date().toISOString(),
+      records: {
+        ambassadors: [],
+        builders: [],
+        cities: [],
+        events: [],
+        guides: [],
+        projects: [],
+        stories: [],
+        useCases: [],
+      },
+      directory,
+    });
+
+    expect(SNAPSHOT_VERSION).toBe(2);
+    expect(mod.directory().cards).toEqual([{ slug: 'a-project' }]);
+    expect(mod.directory()).toBe(mod.directory());
+  });
+
+  it('says so when a snapshot has no directory, instead of building no project pages', async () => {
+    const mod = await withSnapshot({
+      version: SNAPSHOT_VERSION,
+      source: 'db',
+      generatedAt: new Date().toISOString(),
+      records: {
+        ambassadors: [],
+        builders: [],
+        cities: [],
+        events: [],
+        guides: [],
+        projects: [],
+        stories: [],
+        useCases: [],
+      },
+    });
+    expect(() => mod.directory()).toThrow(/no directory section/);
+  });
+
+  it('has an empty directory with DATA_SOURCE=ts: no database, so no project or builder page', async () => {
+    const mod = await withSnapshot(undefined);
+    process.env.DATA_SOURCE = 'ts';
+    expect(mod.directory()).toBe(mod.EMPTY_DIRECTORY);
+    expect(mod.directory().archive.totalPublic).toBe(0);
+    expect(Object.keys(mod.directory().projects)).toEqual([]);
+    expect(Object.keys(mod.directory().builders)).toEqual([]);
   });
 });
 

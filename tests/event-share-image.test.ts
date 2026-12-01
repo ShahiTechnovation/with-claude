@@ -13,16 +13,17 @@
  * WHY THESE TESTS LOOK THE WAY THEY DO. A test asserting the string in the
  * meta tag would have passed happily the entire time the site was broken —
  * `image={event.coverImage}` puts a perfectly well-formed string in the tag.
- * That is how this shipped. So the check that matters here resolves the URL
- * the BUILT function would declare, fetches it over HTTP, and decodes the
- * bytes that come back. Nothing is asserted about a path that was not fetched.
+ * That is how this shipped. So the check that matters here reads the URL the
+ * BUILT page declares, fetches it over HTTP, and decodes the bytes that come
+ * back. Nothing is asserted about a path that was not fetched.
  */
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { events } from '@/data/events';
+import { site } from '@/data/site';
 
 const PAGE = 'src/pages/events/[slug].astro';
 
@@ -41,11 +42,12 @@ describe('every event declares a share image that resolves', () => {
   /**
    * A source assertion, and the only kind available for this one line.
    *
-   * The page is `prerender = false`, and `.astro` is not transformable in this
-   * vitest setup, so the `image=` expression cannot be rendered here — the
-   * fetch of the real rendered meta tag is `scripts/dev/share-cards-audit.mjs`,
-   * run against a deployment. What this can do is refuse the shape of the bug: a data-layer key
-   * reaching the layout without passing through `asset()`.
+   * `.astro` is not transformable in this vitest setup, so the `image=`
+   * expression cannot be rendered here. The last suite in this file reads the
+   * rendered tag out of a build, and `scripts/dev/share-cards-audit.mjs` out
+   * of a running site. What this can do with neither is refuse the shape of
+   * the bug: a data-layer key reaching the layout without passing through
+   * `asset()`.
    */
   it('never passes a raw data-layer key to the layout', () => {
     // Comments stripped first: this file and the page both have to NAME the
@@ -130,48 +132,28 @@ describe('the share images are real pictures of a usable size', () => {
 });
 
 /**
- * The real check: resolve through the code that runs in production, then fetch.
+ * The real check: read what the built page declares, then fetch it.
  *
- * The event page is `prerender = false`, so there is no event HTML in a local
- * build to read a meta tag out of — it is a serverless function that reads the
- * database per request. What CAN be checked without a database is the half
- * that was broken: the resolver the built function uses, and whether the URL
- * it returns is actually served by the built static output. The end-to-end
- * fetch of the page itself runs against a real deployment in
- * `scripts/dev/share-cards-audit.mjs`, by hand for now.
+ * The event pages are built ahead of time, so the `og:image` each one declares
+ * is in the build's HTML. This reads that tag, asks the built static output
+ * for the path over HTTP, and decodes what comes back. CI builds from the
+ * record in `src/data/events.ts`, so every event below has a page there and a
+ * missing one fails. A local build made from other data may lack one, which is
+ * said rather than failed. `scripts/dev/share-cards-audit.mjs` makes the same
+ * check against a running site.
+ *
+ * It used to resolve each cover through the `asset()` in the server function's
+ * `images_*.mjs` chunk. The event page is no longer in that function, so the
+ * chunk is not something a build has to contain.
  */
 describe('the built output serves every share image it declares', () => {
   const STATIC = '.vercel/output/static';
-  const FUNCTION = '.vercel/output/functions/_render.func';
 
-  let built = false;
-  let resolve: ((key: string | undefined) => { src: string } | undefined) | undefined;
   let origin = '';
   let server: ReturnType<typeof createServer> | undefined;
 
   beforeAll(async () => {
     if (!existsSync(STATIC)) return;
-    // A build is here, so a chunk or resolver the bundler renamed is a broken
-    // check, not a skip: fail rather than warn and pass.
-    // The chunks sit beside the function's entry, which the adapter names in
-    // `.vc-config.json` (adapter 9: `dist/server/`, 11: `.vercel/output/server/`).
-    const { handler } = JSON.parse(readFileSync(join(FUNCTION, '.vc-config.json'), 'utf8'));
-    const chunks = join(FUNCTION, dirname(handler), 'chunks');
-    const chunk = existsSync(chunks)
-      ? readdirSync(chunks).find((f) => /^images_.*\.mjs$/.test(f))
-      : undefined;
-    if (!chunk) throw new Error(`a build is at ${STATIC}, but no images_*.mjs in ${chunks}`);
-
-    // The bundler renames exports (Rollup to `a`, Rolldown to `t`), but the
-    // export clause still names the local: `export { asset as t }`.
-    const source = readFileSync(join(chunks, chunk), 'utf8');
-    const name = /\basset as (\w+)/.exec(source)?.[1] ?? 'asset';
-    const mod = await import(join(process.cwd(), chunks, chunk));
-    resolve = mod[name];
-    if (typeof resolve !== 'function') {
-      throw new Error(`${chunk} exports no \`asset\` resolver (looked for \`${name}\`)`);
-    }
-
     // Serve the built static directory so these are real HTTP requests with
     // real status codes, rather than an `existsSync` wearing a costume.
     server = createServer((req, res) => {
@@ -187,39 +169,38 @@ describe('the built output serves every share image it declares', () => {
     await new Promise<void>((done) => server!.listen(0, done));
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-    built = true;
   });
 
   afterAll(() => server?.close());
 
-  it.each(events.map((e) => [e.slug, e.coverImage] as const))(
-    'serves the share image declared by %s',
-    async (slug, coverImage) => {
-      if (!built || !resolve) {
-        // Say so rather than pass quietly. A check that stops running without
-        // anyone noticing is how the original defect survived this long.
-        console.warn(`no build at ${STATIC} — run \`npm run build\` first (skipped ${slug})`);
-        return;
-      }
+  it.each(events.map((e) => e.slug))('serves the share image declared by %s', async (slug) => {
+    const page = join(STATIC, 'events', slug, 'index.html');
+    if (!existsSync(page)) {
+      // CI builds before it runs the tests (.github/workflows/ci.yml): there, no page is a failure.
+      expect(process.env.CI, `no ${page}, but CI builds before the tests`).toBeFalsy();
+      // Say so rather than pass quietly. A check that stops running without
+      // anyone noticing is how the original defect survived this long.
+      console.warn(`no ${page} — run \`npm run build\` first (skipped ${slug})`);
+      return;
+    }
 
-      // The page's own fallback order: the cover, then the event's plate, then the card.
-      const declared =
-        (resolve(coverImage) ?? resolve(`plates/${slug}.jpg`))?.src ?? DEFAULT_SHARE_IMAGE;
-      const response = await fetch(origin + declared);
-      expect(response.status, `${slug} declares ${declared}`).toBe(200);
+    const declared = /<meta property="og:image" content="([^"]*)"/.exec(
+      readFileSync(page, 'utf8'),
+    )?.[1];
+    expect(declared, `${page} declares no og:image`).toBeTruthy();
+    // Absolute is a hard requirement for every unfurler: `new URL` throws on a
+    // relative one, and the picture has to be on the site's own address.
+    const url = new URL(declared!);
+    expect(url.origin, `${slug} declares ${declared}`).toBe(site.url);
 
-      // Decode the response body, not the file on disk: this is what an
-      // unfurler receives, and a 200 serving a broken byte range is still
-      // a card with no picture.
-      const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
-      expect(width, `${slug} → ${declared}`).toBeGreaterThanOrEqual(400);
-      expect(height, `${slug} → ${declared}`).toBeGreaterThanOrEqual(400);
+    const response = await fetch(origin + url.pathname);
+    expect(response.status, `${slug} declares ${declared}`).toBe(200);
 
-      // `Base.astro` publishes `new URL(image, site.url)`. Absolute is a hard
-      // requirement for every unfurler, so assert the composition too.
-      expect(new URL(declared, 'https://www.withclaude.in').href).toBe(
-        `https://www.withclaude.in${declared}`,
-      );
-    },
-  );
+    // Decode the response body, not the file on disk: this is what an
+    // unfurler receives, and a 200 serving a broken byte range is still
+    // a card with no picture.
+    const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    expect(width, `${slug} → ${declared}`).toBeGreaterThanOrEqual(400);
+    expect(height, `${slug} → ${declared}`).toBeGreaterThanOrEqual(400);
+  });
 });

@@ -33,10 +33,12 @@ export default defineConfig({
    *
    * `output: 'static'` with an adapter prerenders every page at build time
    * unless it opts out with `export const prerender = false`, which makes it a
-   * serverless function. The opt-outs are the API routes and the pages that
-   * read live records (home, events, cities, projects and more); the rest are
-   * still files on the CDN. `grep -rl "prerender = false" src/pages` is the
-   * current list.
+   * serverless function. The opt-outs are the API routes, the account area
+   * (`/me/`, the moderator's view included) and the on-demand not-found page.
+   * Every page a visitor or a crawler reads is a file on the CDN, built from
+   * the snapshot `npm run prebuild` takes of the database, so it costs no
+   * database time and no function time. `tests/admin-isolation.test.ts` holds
+   * the exact list of opt-outs.
    */
   output: 'static',
   adapter: vercel({ maxDuration: 15 }),

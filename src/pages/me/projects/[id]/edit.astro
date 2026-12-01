@@ -9,6 +9,7 @@ import AccountIsland from '@/components/AccountIsland.astro';
 import AccountNavTabs from '@/components/AccountNavTabs.astro';
 import Base from '@/layouts/Base.astro';
 import { getMemberProject } from '@/server/members/projects';
+import { projectOnWebsite } from '@/server/public/pages';
 
 export const prerender = false;
 
@@ -43,6 +44,8 @@ const initialData = project
       moderationState: project.moderationState,
       role: project.role,
       contentAuthority: project.contentAuthority,
+      // What this deployment's pages show of it: the editor says "Live" only for `current`.
+      onWebsite: projectOnWebsite(project),
     }
   : null;
 ---

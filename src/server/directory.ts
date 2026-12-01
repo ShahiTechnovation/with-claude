@@ -82,8 +82,13 @@ export interface PublicBuilderRow {
   ownerMemberId: string | null;
   source: string;
   image: string | undefined;
-  /** Set when soft-deleted; `isPublicBuilder()` treats that as not public. */
-  deletedAt?: Date | null;
+  /**
+   * Set when soft-deleted; `isPublicBuilder()` treats that as not public. A
+   * `Date` from the database and an ISO string from the build snapshot, as is
+   * `updatedAt` (the sitemap's `<lastmod>`).
+   */
+  deletedAt?: Date | string | null;
+  updatedAt?: Date | string | null;
 }
 
 export async function getPublicBuilderList(db: Db = pooledDb()): Promise<PublicBuilderRow[]> {
@@ -197,7 +202,8 @@ export function builderImage(
 }
 
 /**
- * Fetch one builder by slug for the SSR detail page.
+ * Fetch one builder by slug: for the build snapshot (`loadDirectory()` in
+ * `db/snapshot.ts`) and for the moderator's live view.
  *
  * Returns the full builder row plus resolved city slug and uploaded image URL.
  * Returns null if the builder does not exist.
@@ -205,10 +211,6 @@ export function builderImage(
  * This function returns the raw row regardless of visibility state so that:
  *  - Moderators can inspect restricted/removed content (the caller filters)
  *  - The caller applies the canonical isPublicBuilder() predicate itself
- *
- * This replaces the former pattern of calling useLiveRecords() then
- * publicBuilders.find(...), which depended on a module-global build-time
- * RecordSet that never contains freshly self-published builders.
  */
 export async function getPublicBuilderBySlug(
   slug: string,
@@ -248,6 +250,7 @@ export async function getPublicBuilderBySlug(
     source: row.builder.source,
     image: builderImage(row.builder.imagePath, row.media),
     deletedAt: row.builder.deletedAt ?? null,
+    updatedAt: row.builder.updatedAt ?? null,
   };
 }
 

@@ -10,19 +10,40 @@ import { guardPage, privateHeaders } from '@/server/http/page-guard';
 import AuthRequired from '@/components/AuthRequired.astro';
 import AccountNavTabs from '@/components/AccountNavTabs.astro';
 import Base from '@/layouts/Base.astro';
+import {
+  hasPage,
+  HELD,
+  isLive,
+  mayStillShow,
+  pending,
+  STAYS,
+  UPDATING,
+} from '@/lib/website-update';
 import { getMemberProjects } from '@/server/members/projects';
-import { getBuilderSlug } from '@/server/members/profile';
+import { ownBuilder } from '@/server/members/profile';
 import { missingForPublish } from '@/server/members/publish';
+import { isPublicProject } from '@/server/projects/lifecycle';
+import { builderOnWebsite, projectOnWebsite } from '@/server/public/pages';
 
 export const prerender = false;
 
 const guard = await guardPage(Astro);
 const projects = guard.ok ? await getMemberProjects(guard.member.id, guard.db) : [];
-const builderSlug = guard.ok ? await getBuilderSlug(guard.member.id, guard.db) : null;
+const builder = guard.ok ? await ownBuilder(guard.member.id, guard.db) : null;
+const builderSlug = builder?.slug ?? null;
 if (guard.ok) privateHeaders(Astro);
 
 const profile = guard.ok ? guard.profile : null;
 const published = Boolean(profile?.publishedAt && builderSlug);
+// The public pages are built ahead of time. "Live" and a link are for a profile this
+// deployment's pages show as it is now (src/lib/website-update.ts).
+const site =
+  published && builder && profile
+    ? builderOnWebsite({ ...builder, visibility: profile.visibility })
+    : 'absent';
+// A published profile moderators hold: no rebuild will put it on the website, so nothing
+// here says one will. It may still be showing until the takedown's rebuild lands.
+const held = published && builder?.isPublic === false;
 const blockers = profile ? missingForPublish(profile) : [];
 const count = (status: string) => projects.filter((p) => p.publicationStatus === status).length;
 const recent = projects.slice(0, 5);
@@ -31,6 +52,12 @@ const STATUS: Record<string, string> = {
   draft: 'Draft',
   archived: 'Archived',
 };
+// A public project the website does not show as it is now reads "Updating", as it does on
+// /me/projects/ and in its editor. One that moderators hold keeps its status: no update shows it.
+const projectStatus = (p: (typeof projects)[number]) =>
+  isPublicProject(p) && !isLive(projectOnWebsite(p))
+    ? UPDATING
+    : (STATUS[p.publicationStatus] ?? p.publicationStatus);
 const ROLE: Record<string, string> = {
   owner: 'Owner',
   collaborator: 'Collaborator',
@@ -56,17 +83,33 @@ const unlisted = profile?.visibility === 'unlisted';
           <section class="panel" aria-labelledby="profile-heading">
             <div class="panel-head">
               <h2 id="profile-heading">Your profile</h2>
-              <span class={`status-badge status-badge--${published ? 'published' : 'draft'}`}>
-                {published ? (unlisted ? 'Live · unlisted' : 'Live · listed') : 'Not public yet'}
+              <span
+                class={`status-badge status-badge--${held ? 'held' : published ? 'published' : 'draft'}`}
+              >
+                {held
+                  ? HELD
+                  : published
+                    ? isLive(site)
+                      ? unlisted
+                        ? 'Live · unlisted'
+                        : 'Live · listed'
+                      : UPDATING
+                    : 'Not public yet'}
               </span>
             </div>
-            {published ? (
-              <p class="panel-hint">
-                Live at <a href={`/builders/${builderSlug}/`}>{`/builders/${builderSlug}/`}</a>.{' '}
-                {unlisted
-                  ? 'Unlisted: reachable by the link, not listed or indexed.'
-                  : 'Listed in the builders directory.'}
-              </p>
+            {held ? (
+              mayStillShow(site) && <p class="panel-hint">{STAYS}</p>
+            ) : published ? (
+              isLive(site) ? (
+                <p class="panel-hint">
+                  Live at <a href={`/builders/${builderSlug}/`}>{`/builders/${builderSlug}/`}</a>.{' '}
+                  {unlisted
+                    ? 'Unlisted: reachable by the link, not listed or indexed.'
+                    : 'Listed in the builders directory.'}
+                </p>
+              ) : (
+                pending(site) && <p class="panel-hint">{pending(site)}</p>
+              )
             ) : blockers.length > 0 ? (
               <div class="notice notice--info">
                 To publish, your profile still needs {blockers.join(', ')}.
@@ -78,7 +121,7 @@ const unlisted = profile?.visibility === 'unlisted';
               <a class="button button--primary" href="/me/profile/edit/">
                 {published ? 'Edit profile' : 'Complete your profile'}
               </a>
-              {published && (
+              {published && !held && hasPage(site) && (
                 <a class="button" href={`/builders/${builderSlug}/`}>
                   View public profile
                 </a>
@@ -104,7 +147,7 @@ const unlisted = profile?.visibility === 'unlisted';
                   <li>
                     <a href={`/me/projects/${p.id}/edit/`}>{p.title}</a>
                     <span class={`status-badge status-badge--${p.publicationStatus}`}>
-                      {STATUS[p.publicationStatus] ?? p.publicationStatus}
+                      {projectStatus(p)}
                     </span>
                     <span class="dash-role">{ROLE[p.role]}</span>
                   </li>

@@ -11,6 +11,7 @@ import type { APIRoute } from 'astro';
 import { pooledDb } from '../../../../../db/pool';
 import { guardMutation, json } from '@/server/http/guard';
 import { transitionProject } from '@/server/projects/lifecycle';
+import { websiteUpdate } from '@/server/rebuild';
 
 export const prerender = false;
 
@@ -24,7 +25,15 @@ export const POST: APIRoute = async ({ request, params }) => {
 
   const result = await transitionProject(db, guard.member.id, projectId, 'restore');
   if (!result.ok) return json({ error: result.error }, result.status);
-  return json({ ok: true, status: result.to }, 200);
+  // `websiteUpdate` is there only when this changed what the public sees: when the change will show.
+  return json(
+    {
+      ok: true,
+      status: result.to,
+      ...(result.rebuild ? { websiteUpdate: websiteUpdate(result.rebuild) } : {}),
+    },
+    200,
+  );
 };
 
 export const ALL: APIRoute = () => json({ error: 'Method not allowed' }, 405, { Allow: 'POST' });

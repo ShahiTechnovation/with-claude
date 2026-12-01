@@ -18,12 +18,18 @@
  *
  * Every action audits before/after in the same transaction and re-asserts the
  * from-state, so a double click cannot write two entries.
+ *
+ * The public pages are built ahead of time, so an action shows after a
+ * rebuild. Hide and remove are takedowns by staff: their rebuild is urgent and
+ * the limiter never holds it back (`src/server/rebuild.ts`). Restore is an
+ * ordinary one.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { pooledDb } from '../../db/pool';
 import * as dbSchema from '../../db/schema';
 import { requireMember } from './auth/member';
+import { requestRebuild, type RebuildOutcome } from './rebuild';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof dbSchema>;
 type ModerationState = (typeof dbSchema.moderationState.enumValues)[number];
@@ -43,8 +49,33 @@ const RULES: Record<ModerationAction, { from: readonly ModerationState[]; to: Mo
 };
 
 export type ModerationResult =
-  | { ok: true; from: ModerationState; to: ModerationState }
+  | {
+      ok: true;
+      from: ModerationState;
+      to: ModerationState;
+      /** What the rebuild limiter did. Absent only if asking for the rebuild threw. */
+      rebuild?: RebuildOutcome;
+    }
   | { ok: false; status: 404 | 409; error: string };
+
+/**
+ * What a moderation route tells the moderator's controls about the website.
+ *
+ * A takedown (hide or remove) leaves the public pages when the rebuild it asks
+ * for is promoted. If that rebuild could not be started, the record is hidden
+ * in the database and its page stays up, with nothing on its way to take it
+ * down: the one outcome a moderator has to be told. So a takedown answers
+ * `websiteTold`, true only when a rebuild was started. A restore answers
+ * nothing: held back, it rides the next rebuild, which is the ordinary case.
+ *
+ * A yes or a no and nothing else. The limiter's detail stays on the server.
+ */
+export function takedownAnswer(
+  action: ModerationAction,
+  result: { rebuild?: RebuildOutcome },
+): { websiteTold?: boolean } {
+  return action === 'restore' ? {} : { websiteTold: result.rebuild?.triggered === true };
+}
 
 type Target = 'project' | 'builder';
 
@@ -54,6 +85,7 @@ async function moderate(
   action: ModerationAction,
   actorMemberId: string,
   db: AnyDatabase,
+  rebuild: typeof requestRebuild,
   note?: string,
 ): Promise<ModerationResult> {
   const rule = RULES[action];
@@ -112,7 +144,19 @@ async function moderate(
   if (!changed) {
     return { ok: false, status: 409, error: 'This changed a moment ago. Reload and try again.' };
   }
-  return { ok: true, from, to: rule.to };
+  // After the commit, and nothing here can undo it: the limiter returns what happened and
+  // never throws, and if a stand-in for it did, the takedown still stands. The outcome goes
+  // back so the route can tell the moderator when no rebuild was started (`takedownAnswer`).
+  let asked: RebuildOutcome | undefined;
+  try {
+    asked = await rebuild({ urgent: action !== 'restore' }, { db });
+  } catch (error) {
+    // The kind of error only: no message, which is where an address could be.
+    console.error(
+      `[moderation] asking for the rebuild threw (${error instanceof Error ? error.name : 'unknown'})`,
+    );
+  }
+  return { ok: true, from, to: rule.to, ...(asked ? { rebuild: asked } : {}) };
 }
 
 export function moderateProject(
@@ -120,8 +164,10 @@ export function moderateProject(
   action: ModerationAction,
   actorMemberId: string,
   db: AnyDatabase = pooledDb(),
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
 ) {
-  return moderate('project', id, action, actorMemberId, db);
+  return moderate('project', id, action, actorMemberId, db, rebuild);
 }
 
 export function moderateBuilder(
@@ -129,6 +175,8 @@ export function moderateBuilder(
   action: ModerationAction,
   actorMemberId: string,
   db: AnyDatabase = pooledDb(),
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
 ) {
-  return moderate('builder', id, action, actorMemberId, db);
+  return moderate('builder', id, action, actorMemberId, db, rebuild);
 }

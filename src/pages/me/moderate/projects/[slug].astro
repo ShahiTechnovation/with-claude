@@ -1,0 +1,45 @@
+---
+/**
+ * A MODERATOR'S VIEW OF A PROJECT — /me/moderate/projects/[slug]/
+ *
+ * The public project page is a file on the CDN: the same for everyone, and
+ * written for public projects only. This is its on-demand twin for a
+ * moderator: the project as it is in the database now, hidden ones included,
+ * with the banner and the controls. It renders the public page's own file as a
+ * component, so no markup is copied.
+ *
+ * Everyone else gets the site's 404: signed out, signed in without the role,
+ * or a slug that names nothing, all with the same answer, so the route cannot
+ * be used to learn which hidden slugs exist. Every answer is `private,
+ * no-store`, because the CDN does not vary on cookies.
+ *
+ * /projects/<slug>/?moderate=1 redirects here (`vercel.json`). A hidden
+ * project has no public page, so its address here is typed from the slug the
+ * admin shows.
+ */
+export const prerender = false;
+
+import Base from '@/layouts/Base.astro';
+import NotFound from '@/components/NotFound.astro';
+import { privateCache } from '@/server/http/cache';
+import { moderatorProject, projectOnWebsite } from '@/server/public/pages';
+import ProjectPage from '../../../projects/[slug].astro';
+
+// Before anything else, and on every outcome: the 404 must not be stored either.
+privateCache(Astro);
+
+const page = await moderatorProject(Astro.request, Astro.params.slug ?? '');
+if (!page) Astro.response.status = 404;
+// What this deployment's pages still hold of the project: a hidden one may still be served.
+const onWebsite = page ? projectOnWebsite(page.project) : undefined;
+---
+
+{
+  page ? (
+    <ProjectPage {...page} isModerator onWebsite={onWebsite} />
+  ) : (
+    <Base title="Not found" description="That page is not part of the record." noindex>
+      <NotFound />
+    </Base>
+  )
+}

@@ -8,6 +8,7 @@
     "admin"
   ],
   "scripts": {
+    "predev": "tsx db/snapshot.ts",
     "dev": "astro dev",
     "start": "astro dev",
     "prebuild": "tsx db/snapshot.ts",

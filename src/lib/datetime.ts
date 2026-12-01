@@ -1,4 +1,6 @@
-import type { ClockTime, IsoDate } from '@/data/types';
+// Relative, not `@/`: `src/server/rebuild.ts` reads `istDay` from here, and the admin
+// app imports that module, where `@/` means the admin's own `src`.
+import type { ClockTime, IsoDate } from '../data/types';
 
 /** Every event on this site happens in India. IST is UTC+05:30, no DST. */
 export const IST_OFFSET = '+05:30';

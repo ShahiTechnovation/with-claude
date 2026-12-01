@@ -5,7 +5,7 @@ import { communityChannel } from '@/data';
 import type { RecordSelectors } from '@/data/selectors';
 import { formatMonthYear } from '@/lib/datetime';
 import { eventLabel } from '@/lib/event-display';
-import { requireAsset } from '@/lib/images';
+import { asset } from '@/lib/images';
 import { formatName } from '@/lib/status';
 
 /**
@@ -32,7 +32,19 @@ interface Props {
 const { showHead = true, heading = 'From the community', selectors } = Astro.props;
 
 const data = selectors ?? staticData;
-const plates = data.photoRecord();
+// A photo with no file (a row applied before its deploy, or a file since dropped) must not stop
+// the build, which is how every change and every takedown reaches the site: it is left out, and
+// the log says so.
+const plates = data
+  .photoRecord()
+  .map((p) => ({ ...p, image: asset(p.src) }))
+  .filter((p) => {
+    if (p.image) return true;
+    console.error(
+      `[story strip] photo ${p.src} from ${p.event.slug} is in the database but not in src/assets; left out of the strip`,
+    );
+    return false;
+  });
 const written = data.storiesChronological();
 ---
 
@@ -90,7 +102,7 @@ const written = data.storiesChronological();
               >
                 <span class="shot">
                   <Image
-                    src={requireAsset(plate.src)}
+                    src={plate.image!}
                     alt={plate.alt}
                     widths={[400, 800]}
                     sizes="400px"

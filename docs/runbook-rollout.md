@@ -6,11 +6,11 @@ project owner.
 
 ## What changes in the database
 
-| Migration | Kind | Safe with the previous app version? |
-| --- | --- | --- |
-| `0014_phase_a_project_authority` | enum `content_authority`; `projects.featured_order`, `.content_authority`, `.published_at`; table `project_credits`; 4 indexes; data backfills (below) | **Yes.** Old code never selects the new columns. |
-| `0015_content_operations` | `events.content_authority`; tables `integration_mappings/jobs/runs/state`, `project_claims`, `import_batches/crosswalk/ledger`; enums | **Yes.** Old code ignores them. |
-| `0016_project_directory` | enum `project_build_status`; `events.rescheduled_from`, `.short_title`; `media.provenance`, `.source_url`; `projects.problem`, `.solution`, `.built_with`, `.build_status`, `.download_url`, `.artifact_url`, `.alt_video_url`, `.logo_media_id`, `.logo_path`; three guarded data updates (below) | **Yes.** All additive; old code ignores the columns. The data updates change one event's date and title — visible on the old app too, and correct there. |
+| Migration                        | Kind                                                                                                                                                                                                                                                                                               | Safe with the previous app version?                                                                                                                      |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0014_phase_a_project_authority` | enum `content_authority`; `projects.featured_order`, `.content_authority`, `.published_at`; table `project_credits`; 4 indexes; data backfills (below)                                                                                                                                             | **Yes.** Old code never selects the new columns.                                                                                                         |
+| `0015_content_operations`        | `events.content_authority`; tables `integration_mappings/jobs/runs/state`, `project_claims`, `import_batches/crosswalk/ledger`; enums                                                                                                                                                              | **Yes.** Old code ignores them.                                                                                                                          |
+| `0016_project_directory`         | enum `project_build_status`; `events.rescheduled_from`, `.short_title`; `media.provenance`, `.source_url`; `projects.problem`, `.solution`, `.built_with`, `.build_status`, `.download_url`, `.artifact_url`, `.alt_video_url`, `.logo_media_id`, `.logo_path`; three guarded data updates (below) | **Yes.** All additive; old code ignores the columns. The data updates change one event's date and title — visible on the old app too, and correct there. |
 
 The new code **requires** all three migrations (it selects the new columns),
 so the order is always: migrate, then deploy.
@@ -53,7 +53,7 @@ Baserow, the Baserow row carries the held date.
 2. `published_at` for published member projects from their first
    `project.published` audit entry (else `updated_at`) — affects "Newest" order only.
 3. Legacy `status` set from `publication_status` for member projects — admin lists now agree with the site.
-4. **Visible:** curated projects an editor *archived* in the admin
+4. **Visible:** curated projects an editor _archived_ in the admin
    (`status = 'archived'`) but which stayed public because
    `publication_status` was still `published` are now archived. This applies a
    takedown that was already recorded. Check the list first:
@@ -74,7 +74,7 @@ Baserow, the Baserow row carries the held date.
    ```
 
    Not applied automatically (it would publish content): projects an editor
-   *published* in the admin whose `publication_status` is still `draft`.
+   _published_ in the admin whose `publication_status` is still `draft`.
    Review and decide:
 
    ```sql
@@ -100,7 +100,7 @@ Baserow, the Baserow row carries the held date.
    loop, and test on the production domain).
 6. Baserow (optional at this stage): follow `docs/baserow/setup.md` in a
    staging workspace with `BASEROW_SYNC_ENABLED=true` on the preview only.
-   Run `npm run baserow:check-schema`, *Reconcile now*, then edit a row and
+   Run `npm run baserow:check-schema`, _Reconcile now_, then edit a row and
    watch it arrive.
 7. Production: with approval, `npm run db:migrate` against production, then
    promote the deployment. Keep `BASEROW_SYNC_ENABLED=false` in production
@@ -145,7 +145,7 @@ In order, each with the owner's go-ahead:
    `…bhopal-claude-code-build-day-fable-5-1` (61), two project pages, both
    event pages, and that a held draft (e.g. `/projects/bhopal-flow/`) is 404.
 8. Webhooks (section 5 of `docs/baserow/setup.md`) on all three tables, then
-   *Trigger test webhook* and watch Content sync. Until a webhook is verified
+   _Trigger test webhook_ and watch Content sync. Until a webhook is verified
    the daily reconciliation is the only automatic path.
 
 Undo, if needed: `BASEROW_SYNC_ENABLED=false` stops further changes; the
@@ -158,18 +158,23 @@ restoring a database backup.
   `privy: true`, `privyVerification` as expected, `privyAppIdsMatch: true`,
   `baserow: "disabled"` (or `"enabled"`). Without the header it answers only
   `{ "ok": true }` (or `{ "ok": false }` and 503 if the database is down).
-- `curl -I` a project page: `s-maxage=30, stale-while-revalidate=30`; a
-  missing slug answers **404**.
-- Hide a project as a moderator, then request it anonymously every 10 s and
-  record when it starts answering 404 — this is the real CDN bound (expected
-  ≤ ~60 s). Record the number in `docs/caching.md`.
+- A project page is a file written by the build, so it carries no
+  `s-maxage` header; a missing slug answers **404**.
+- A takedown is not bounded at 60 seconds any more. Hide a project as a
+  moderator and record how long it takes to answer 404: the time of one
+  urgent rebuild and its promotion, not of a cache. Nobody has measured it on
+  production yet; record the number in `docs/caching.md` ("Takedowns").
 - The account journeys (`scripts/dev/journey.mjs` covers them locally).
 
 ## Rollback
 
-- **App:** promote the previous deployment in Vercel. Both migrations are
-  additive and the previous code ignores the new columns and tables, so no
-  database change is needed to roll back the app.
+- **App:** do not roll back by promoting an older deployment without reading
+  `docs/caching.md`, "Rollbacks and old deployments", first. Every public
+  page is a file built from the database as it was at build time, so an older
+  deployment puts back every record taken down, archived or unlisted since it
+  was built. Prefer a fix and a new build. Both migrations are additive and
+  the previous code ignores the new columns and tables, so the database needs
+  no change either way.
 - **What rolling back the app reopens:** the old code accepts arbitrary
   `imagePath`, lets contributors archive projects, and caches moderator views
   publicly. Prefer fixing forward; roll back only for an outage.
@@ -183,16 +188,16 @@ restoring a database backup.
 
 ## Outstanding — needs the owner
 
-| Item | Needed from |
-| --- | --- |
-| Apply migrations 0014/0015/0016 to staging, then production | Approval + Neon access |
-| ~~Create the import fields; run the September import into Baserow; delete the blank default rows~~ — done 2026-10-02, verified by read-back (`docs/imports/2026-10-baserow-migration.md`) | — |
-| Rotate the import token (it was shared in a chat) and create a separate read-only database token for the sync | Baserow account |
-| Decide the 18 held projects (Review notes on each draft; Fable row 8 is held outside Baserow as a likely duplicate of /projects/headline-threads/) | Organisers |
-| Favicon enrichment for the directory (`npm run import -- enrich-logos`) — deferred until there is a media store | `BLOB_READ_WRITE_TOKEN` |
-| Permission to publish individual builder names (none are published today) | Organisers / teams |
-| Privy dashboard: allowed origins for preview/production; whether server cookies are on | Privy dashboard access |
-| `BLOB_READ_WRITE_TOKEN` in production (uploads answer 503 without it) | Vercel env access |
-| Baserow plan choice, a read-only database token for the sync, webhook secret | Baserow account |
-| Consent basis for public names in the two event spreadsheets (received; names withheld until then) | Organisers |
-| Decision on admin-published-but-draft curated projects (query above) | Editor |
+| Item                                                                                                                                                                                      | Needed from             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Apply migrations 0014/0015/0016 to staging, then production                                                                                                                               | Approval + Neon access  |
+| ~~Create the import fields; run the September import into Baserow; delete the blank default rows~~ — done 2026-10-02, verified by read-back (`docs/imports/2026-10-baserow-migration.md`) | —                       |
+| Rotate the import token (it was shared in a chat) and create a separate read-only database token for the sync                                                                             | Baserow account         |
+| Decide the 18 held projects (Review notes on each draft; Fable row 8 is held outside Baserow as a likely duplicate of /projects/headline-threads/)                                        | Organisers              |
+| Favicon enrichment for the directory (`npm run import -- enrich-logos`) — deferred until there is a media store                                                                           | `BLOB_READ_WRITE_TOKEN` |
+| Permission to publish individual builder names (none are published today)                                                                                                                 | Organisers / teams      |
+| Privy dashboard: allowed origins for preview/production; whether server cookies are on                                                                                                    | Privy dashboard access  |
+| `BLOB_READ_WRITE_TOKEN` in production (uploads answer 503 without it)                                                                                                                     | Vercel env access       |
+| Baserow plan choice, a read-only database token for the sync, webhook secret                                                                                                              | Baserow account         |
+| Consent basis for public names in the two event spreadsheets (received; names withheld until then)                                                                                        | Organisers              |
+| Decision on admin-published-but-draft curated projects (query above)                                                                                                                      | Editor                  |

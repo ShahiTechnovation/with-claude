@@ -1,13 +1,13 @@
+/**
+ * /sitemap.xml, written at build time.
+ *
+ * Every record URL here comes from `publicPaths()`, the list each page's
+ * `getStaticPaths` reads, so the sitemap names exactly the pages the build
+ * wrote. Two kinds of page are built and left out: an unlisted builder (direct
+ * link only) and a city whose own page renders `noindex`.
+ */
 import type { APIRoute } from 'astro';
-import { eq, and, isNull, or } from 'drizzle-orm';
-import { isCityIndexable } from '@/lib/indexable';
-import { loadLiveRecords } from '@/server/directory';
-import { publicProjectWhere } from '@/server/projects/lifecycle';
-import { resolvableEvents } from '@/server/public/pages';
-import { pooledDb } from '../../db/pool';
-import * as schema from '../../db/schema';
-
-export const prerender = false;
+import { publicPaths } from '@/server/public/pages';
 
 const ORIGIN = 'https://www.withclaude.in';
 
@@ -32,8 +32,8 @@ function escapeXml(unsafe: string) {
 
 /**
  * Returns a safe ISO-8601 string, or undefined if the value is not a valid
- * Date. Guards against null/undefined updatedAt columns, and against
- * serialised dates that survived JSON round-trips as strings.
+ * date. A record's `updatedAt` is a calendar day; a project's or a builder's
+ * is an instant, which the build snapshot holds as a string.
  */
 function safeLastmod(v: Date | string | null | undefined): string | undefined {
   if (!v) return undefined;
@@ -42,141 +42,48 @@ function safeLastmod(v: Date | string | null | undefined): string | undefined {
   return d.toISOString();
 }
 
-/**
- * Returns undefined when the slug is missing/empty — those rows must be
- * silently dropped from the sitemap rather than generating a malformed URL
- * like `https://www.withclaude.in/builders//`.
- */
-function builderUrl(slug: string | null | undefined): string | undefined {
-  if (!slug?.trim()) return undefined;
-  return `${ORIGIN}/builders/${slug}/`;
-}
-function projectUrl(slug: string | null | undefined): string | undefined {
-  if (!slug?.trim()) return undefined;
-  return `${ORIGIN}/projects/${slug}/`;
-}
-function eventUrl(slug: string | null | undefined): string | undefined {
-  if (!slug?.trim()) return undefined;
-  return `${ORIGIN}/events/${slug}/`;
-}
-function ambassadorUrl(slug: string | null | undefined): string | undefined {
-  if (!slug?.trim()) return undefined;
-  return `${ORIGIN}/ambassadors/${slug}/`;
-}
-function cityUrl(slug: string | null | undefined): string | undefined {
-  if (!slug?.trim()) return undefined;
-  return `${ORIGIN}/cities/${slug}/`;
+/** A row with no slug is dropped rather than written as `…/builders//`. */
+function entry(
+  section: string,
+  record: { slug: string | null | undefined; updatedAt?: Date | string | null },
+): { url: string; lastmod?: string }[] {
+  if (!record.slug?.trim()) return [];
+  return [{ url: `${ORIGIN}/${section}/${record.slug}/`, lastmod: safeLastmod(record.updatedAt) }];
 }
 
-export const GET: APIRoute = async () => {
-  try {
-    const db = pooledDb();
+const STATIC_PATHS = [
+  '/',
+  '/builders/',
+  '/projects/',
+  '/events/',
+  '/gallery/',
+  '/cities/',
+  '/ambassadors/',
+  '/record/',
+  '/stories/',
+  '/about/',
+  '/community/',
+  '/discover/',
+];
 
-    // 1. Projects — the canonical predicate, shared with every public list.
-    const projects = await db
-      .select({ slug: schema.projects.slug, updatedAt: schema.projects.updatedAt })
-      .from(schema.projects)
-      .where(publicProjectWhere());
+export const GET: APIRoute = () => {
+  // A failure here fails the build, and the deployment that is live stays live.
+  const paths = publicPaths();
 
-    // 2. Builders: public (published + clean + not deleted) AND not unlisted.
-    //    Unlisted is direct-link only, so it is never offered to a crawler.
-    const builders = await db
-      .select({ slug: schema.builders.slug, updatedAt: schema.builders.updatedAt })
-      .from(schema.builders)
-      .leftJoin(
-        schema.memberProfiles,
-        eq(schema.builders.ownerMemberId, schema.memberProfiles.memberId),
-      )
-      .where(
-        and(
-          eq(schema.builders.status, 'published'),
-          eq(schema.builders.moderationState, 'clean'),
-          isNull(schema.builders.deletedAt),
-          or(
-            isNull(schema.memberProfiles.visibility),
-            eq(schema.memberProfiles.visibility, 'public'),
-          ),
-        ),
-      );
+  const urls: { url: string; lastmod?: string }[] = [
+    ...STATIC_PATHS.map((path) => ({ url: `${ORIGIN}${path}` })),
+    // Only the cities whose own page is indexable.
+    ...paths.cities
+      .filter((city) => city.indexable)
+      .flatMap((city) => entry('cities', { slug: city.slug })),
+    // Unlisted is direct-link only, so it is never offered to a crawler.
+    ...paths.builders.filter((b) => b.listed).flatMap((b) => entry('builders', b)),
+    ...paths.projects.flatMap((p) => entry('projects', p)),
+    ...paths.events.flatMap((e) => entry('events', e)),
+    ...paths.ambassadors.flatMap((a) => entry('ambassadors', a)),
+  ];
 
-    // 3. Events — asked of the same reader `/events/[slug]` resolves through,
-    //    so the sitemap cannot advertise a URL the route will refuse. See
-    //    `resolvableEvents()` for why this is a shared reader and not a
-    //    predicate copied into the query above.
-    const events = await resolvableEvents(db);
-
-    // 4. Ambassadors: status = 'published'
-    const ambassadors = await db
-      .select({ slug: schema.ambassadors.slug, updatedAt: schema.ambassadors.updatedAt })
-      .from(schema.ambassadors)
-      .where(eq(schema.ambassadors.status, 'published'));
-
-    /**
-     * 5. Cities — decided exactly as `/cities/[slug]` decides its noindex:
-     * `isCityIndexable()` over `loadLiveRecords()`. A SQL copy of the rule
-     * used to live here, and it counted events the live record drops (no
-     * host), so it listed city pages that render noindex.
-     *
-     * ponytail: `resolvableEvents()` above loads the same record a second time
-     * (the CDN keeps this response 300 s). If that load ever costs, pass it `rs`.
-     */
-    const rs = await loadLiveRecords(db);
-    const cities = rs.cities.filter((city) => isCityIndexable(city, rs));
-
-    const staticPaths = [
-      '/',
-      '/builders/',
-      '/projects/',
-      '/events/',
-      '/gallery/',
-      '/cities/',
-      '/ambassadors/',
-      '/record/',
-      '/stories/',
-      '/about/',
-      '/community/',
-      '/discover/',
-    ];
-
-    const urls: { url: string; lastmod?: string }[] = [
-      ...staticPaths.map((path) => ({ url: `${ORIGIN}${path}` })),
-
-      // Cities — only the ones whose own page is indexable
-      ...cities.flatMap((c) => {
-        const u = cityUrl(c.slug);
-        return u ? [{ url: u }] : [];
-      }),
-
-      // Builders
-      ...builders.flatMap((b) => {
-        const u = builderUrl(b.slug);
-        const lastmod = safeLastmod(b.updatedAt);
-        return u ? [{ url: u, lastmod }] : [];
-      }),
-
-      // Projects
-      ...projects.flatMap((p) => {
-        const u = projectUrl(p.slug);
-        const lastmod = safeLastmod(p.updatedAt);
-        return u ? [{ url: u, lastmod }] : [];
-      }),
-
-      // Events
-      ...events.flatMap((e) => {
-        const u = eventUrl(e.slug);
-        const lastmod = safeLastmod(e.updatedAt);
-        return u ? [{ url: u, lastmod }] : [];
-      }),
-
-      // Ambassadors
-      ...ambassadors.flatMap((a) => {
-        const u = ambassadorUrl(a.slug);
-        const lastmod = safeLastmod(a.updatedAt);
-        return u ? [{ url: u, lastmod }] : [];
-      }),
-    ];
-
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls
   .map(
@@ -189,17 +96,5 @@ ${urls
   .join('\n')}
 </urlset>`;
 
-    return new Response(xml, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/xml',
-        'Cache-Control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=300',
-      },
-    });
-  } catch (error) {
-    // Log the actual error server-side so it appears in Vercel function logs.
-    // The 500 body is deliberately terse — do not reflect internal state.
-    console.error('[sitemap] Failed to generate sitemap:', error);
-    return new Response('Internal Server Error', { status: 500 });
-  }
+  return new Response(xml, { status: 200, headers: { 'Content-Type': 'application/xml' } });
 };

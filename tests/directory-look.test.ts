@@ -14,6 +14,78 @@ const rule = (selector: string) =>
   css.match(new RegExp(`\\n${selector.replace(/[.[\]()*+?^$|]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ??
   '';
 
+/**
+ * The filtered view. The script only sets `hidden` and `data-filtering`; these are the rules
+ * that make that show. Without the first one a filter hides nothing: a card sets a display of
+ * its own, and "5 projects match" stood over 76 painted cards.
+ */
+describe('a filter in play', () => {
+  const grid = read('src/components/ProjectGrid.astro');
+  const group = read('src/components/ProjectGroup.astro');
+  /** The CSS inside the first `@media (min-width: <px>px)` block of `source` that holds `selector`. */
+  const from = (source: string, px: number, selector: string) => {
+    for (const [, body] of source.matchAll(
+      new RegExp(
+        `@media \\(min-width: ${px}px\\) \\{([\\s\\S]*?)\\n  \\}\\n|@media \\(min-width: ${px}px\\) \\{([\\s\\S]*?)\\n\\}\\n`,
+        'g',
+      ),
+    )) {
+      if (body?.includes(selector)) return body;
+    }
+    return '';
+  };
+
+  it('a card the filter rules out is not painted, and a hidden group stays hidden', () => {
+    expect(rule('[data-directory] .pcard[hidden]')).toMatch(/display: none;/);
+    // The group becomes a grid while filtering: only a group that is on show. A bare `.group`
+    // there would paint the hidden ones again.
+    const grids = [...css.matchAll(/\n\s*([^\n{]*\.group[^\n{]*) \{\s*display: grid;/g)].map(
+      ([, selector]) => selector!.trim(),
+    );
+    expect(grids).toEqual(['[data-directory][data-filtering] .group:not([hidden])']);
+    expect(css).toContain('[data-directory][data-filtering] .more > summary {\n  display: none;');
+  });
+
+  // The filtered grid repeats ProjectGrid's and ProjectGroup's own lengths, which are literals
+  // there too. If one side changes alone, a filtered grid stops lining up with the full one.
+  it('repeats ProjectGrid’s gaps and columns and ProjectGroup’s head margin, exactly', () => {
+    // One column, under 700px: the row gap.
+    expect(grid).toMatch(
+      /\.pgrid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);\s*gap: 14px;/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width: 699\.98px\) \{\s*\[data-directory\]\[data-filtering\] \.more \{\s*margin-top: 14px;/,
+    );
+
+    // Two columns from 700px, with the wider gap.
+    expect(from(grid, 700, '.pgrid {')).toMatch(
+      /\.pgrid \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);\s*gap: 20px;/,
+    );
+    const filtered = css.slice(css.indexOf('@media (min-width: 700px) {\n  @supports'));
+    expect(filtered).toMatch(
+      /\.group:not\(\[hidden\]\) \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);\s*gap: 20px;/,
+    );
+
+    // Three from 1100px.
+    expect(from(grid, 1100, '.pgrid {')).toMatch(
+      /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/,
+    );
+    expect(css.slice(css.indexOf('@media (min-width: 1100px) {\n  @supports'))).toMatch(
+      /\.group:not\(\[hidden\]\) \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/,
+    );
+
+    // The head keeps its 36px to the first card: its margin, less the row gap that now follows.
+    expect(from(group, 700, '.group-head {')).toMatch(/margin-bottom: 36px;/);
+    expect(css).toContain('margin-bottom: calc(36px - 20px);');
+  });
+
+  it('unboxes the disclosure only where the browser can, so nothing leaks out of @supports', () => {
+    const outside = css.replace(/@supports selector\(::details-content\) \{[\s\S]*?\n  \}\n/g, '');
+    expect(outside).not.toMatch(/::details-content|display: contents/);
+    expect(css.match(/@supports selector\(::details-content\)/g)).toHaveLength(2);
+  });
+});
+
 describe('the directory look', () => {
   it('the old row list is gone: projects render as cards everywhere', () => {
     expect(css).not.toMatch(/\.(prow|badge-event|meta-chip|dir-list|dir-clear)\b/);
@@ -107,30 +179,70 @@ describe('the directory look', () => {
 
   it('prints every count, zero too, so an empty search keeps the chips and options even', () => {
     const page = read('src/pages/projects/index.astro');
+    const script = read('src/scripts/directory.ts');
     expect(css).not.toContain('.dir-n:empty');
     expect(page).toContain('data-count="events:*" set:text={allCount} />');
     expect(page).toContain('data-count={`events:${f.value}`} set:text={f.count} />');
     expect(page).toContain('{`${categoryLabel(f.value)} (${f.count})`}');
+    // The script writes the same two shapes when a filter changes them, zero included.
+    expect(script).toContain('el.textContent = String(n);');
+    expect(script).toContain(
+      'option.textContent = `${name} (${facets.categories[option.value] ?? 0})`;',
+    );
   });
 
-  it('the page wires every hook directory.ts needs, and the Apply button shows only without JS', () => {
+  it('the page wires every hook directory.ts needs, and the toolbar shows only with JS', () => {
     const page = read('src/pages/projects/index.astro');
+    const script = read('src/scripts/directory.ts');
     for (const hook of [
       'data-directory',
-      'id="dir-form"',
       'data-dir-results',
       'data-dir-swap',
       'data-dir-count',
-      'data-dir-status',
       'data-dir-q',
       'data-dir-category',
+      'data-dir-groups',
+      'data-dir-chips',
+      'data-dir-chip',
+      'data-dir-chip-label',
+      'data-dir-empty',
     ]) {
       expect(page, hook).toContain(hook);
+      expect(script, hook).toContain(hook);
     }
-    expect(page).toMatch(/<button class="btn btn-sm no-js-only" type="submit">/);
+    expect(page).toContain('id="dir-form"');
+    expect(script).toContain("querySelector<HTMLFormElement>('#dir-form')");
+    // The names on the filter pills: written as JSON in an attribute, so Astro escapes them.
+    expect(page).toContain('data-dir-labels={JSON.stringify(labels)}');
+    expect(script).toContain("JSON.parse(root.dataset.dirLabels ?? '{}')");
+    // Each card carries `data-dir-card` and its filter fields: written and read by one module.
+    const rules = read('src/lib/directory-filter.ts');
+    expect(rules).toContain("'data-dir-card': '',");
+    expect(script).toContain("querySelectorAll<HTMLElement>('[data-dir-card]')");
+    expect(script).toContain('card: cardFromDataset(el.dataset),');
+    // The filters need the script: no Apply button, and the whole toolbar is hidden without it.
+    expect(page).not.toMatch(/type="submit"|no-js-only/);
+    expect(page).toContain('<div class="dir-bar js-only">');
     expect(page).toContain('type="radio"');
     expect(page).toContain('name="event"');
     expect(page).toContain('name="category"');
     expect(page).toContain('placeholder="Search projects"');
+  });
+
+  /**
+   * What the script leaves for `directory.css` to style, and nothing else:
+   * `hidden` on a card or a group that a filter rules out, and
+   * `data-filtering` on the page while any filter is on.
+   */
+  it('a filter marks the page with the two hooks the stylesheet reads', () => {
+    const script = read('src/scripts/directory.ts');
+    expect(script).toContain('el.hidden = !match;');
+    expect(script).toContain('group.el.hidden = visible === 0;');
+    expect(script).toContain("root.toggleAttribute('data-filtering', now);");
+    // Every "Show N more" is open while a filter is on, and goes back to how it was after.
+    expect(script).toContain(
+      'group.more.open = now ? true : filtering ? group.wasOpen : group.more.open;',
+    );
+    expect(script).not.toMatch(/\.style\.|classList\.(add|remove)\(/);
   });
 });

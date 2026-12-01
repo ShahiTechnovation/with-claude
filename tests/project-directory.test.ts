@@ -522,7 +522,8 @@ describe('directory queries', () => {
     expect(all.map((p) => p.slug)).toEqual(listed.items.map((p) => p.slug));
     expect(all.some((p) => /draft-one|restricted-one|deleted-one/.test(p.title))).toBe(false);
 
-    const groups = await projectGroups(db);
+    // The page groups the snapshot's cards, which are `allPublicProjectCards()`.
+    const groups = projectGroups(all);
     expect(groups.map((g) => g.event?.slug ?? null)).toEqual([
       fable.slug,
       lab.slug,

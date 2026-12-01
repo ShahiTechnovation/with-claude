@@ -15,6 +15,17 @@
   border-block: 1px solid var(--rule);
 }
 
+/* The bar's top hairline closes the page intro. Where no bar is shown the directory draws that
+   hairline itself: without JavaScript (.js-only hides the bar), and while nothing is published
+   (the page has no bar). Two rules, not one list: a browser without :has() drops a whole list. */
+:root:not(.js) [data-directory] {
+  border-top: 1px solid var(--rule);
+}
+
+[data-directory]:not(:has(> .dir-bar)) {
+  border-top: 1px solid var(--rule);
+}
+
 .dir-tools {
   display: flex;
   flex-wrap: wrap;
@@ -316,6 +327,75 @@
 .dir-empty h2,
 .dir-empty p {
   margin: 0;
+}
+
+/* --- a filter in play ------------------------------------------------------- */
+
+/* The script hides what a filter rules out (`hidden`) and marks the page (`data-filtering`).
+   A card sets a display of its own, which would otherwise beat `hidden`. */
+[data-directory] .pcard[hidden] {
+  display: none;
+}
+
+/* The first group on show opens the list, whichever group it is: no hairline above it. */
+[data-directory] [data-dir-groups] > .group:nth-child(1 of :not([hidden])) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Every "Show N more" is open while a filter is on, so no match sits behind one, and its
+   button has nothing left to offer. */
+[data-directory][data-filtering] .more > summary {
+  display: none;
+}
+
+/* That leaves a group's matches in two grids, one above the other. In one column the seam
+   between them is the row gap; where either side of it is empty there is no seam. */
+@media (max-width: 699.98px) {
+  [data-directory][data-filtering] .more {
+    margin-top: 14px;
+  }
+}
+
+[data-directory][data-filtering] .pgrid:not(:has(> .pcard:not([hidden]))) + .more,
+[data-directory][data-filtering] .more:not(:has(.pcard:not([hidden]))) {
+  margin-top: 0;
+}
+
+/* From two columns a seam would leave a hole in the row above it. The group becomes the grid
+   (ProjectGrid's columns and gap) and both grids hand it their cards, so the matches run on as
+   one list. Only where the browser can unbox the disclosure; elsewhere the two grids stay. */
+@media (min-width: 700px) {
+  @supports selector(::details-content) {
+    [data-directory][data-filtering] .group:not([hidden]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    /* The head's own margin, less the row gap that now follows it. */
+    [data-directory][data-filtering] .group-head {
+      grid-column: 1 / -1;
+      margin-bottom: calc(36px - 20px);
+    }
+
+    [data-directory][data-filtering] :is(.pgrid, .more) {
+      display: contents;
+    }
+
+    [data-directory][data-filtering] .more::details-content {
+      display: contents;
+    }
+  }
+}
+
+@media (min-width: 1100px) {
+  @supports selector(::details-content) {
+    [data-directory][data-filtering] .group:not([hidden]) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
 }
 
 /* --- the pager -------------------------------------------------------------- */

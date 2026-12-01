@@ -1,4 +1,6 @@
-import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { loadDirectory } from '../db/snapshot';
 import { createTestDatabase, type TestDatabase } from '../db/testing';
 import * as schema from '../db/schema';
 
@@ -7,8 +9,13 @@ import * as schema from '../db/schema';
  *
  * Production listed 26 `/events/<slug>/` URLs and served 9 of them as 404.
  * The two lists came from different readers: `sitemap.xml.ts` ran its own
- * `status = 'published'` select, while `/events/[slug]` resolves through
+ * `status = 'published'` select, while `/events/[slug]` resolved through
  * `loadLiveRecords()`, which narrows events further.
+ *
+ * Both are built ahead of time now, from one list (`publicPaths()` in
+ * `src/server/public/pages.ts`): the event page's `getStaticPaths` and the
+ * sitemap read the same entries. The fixture goes through the snapshot the
+ * prebuild would take of this database.
  *
  * So the assertion here is a RELATIONSHIP, not a count. Nothing below names a
  * number or a predicate: the sitemap's event set must equal the set of slugs
@@ -22,12 +29,12 @@ import * as schema from '../db/schema';
  */
 
 let db: TestDatabase;
-vi.mock('../db/pool', () => ({
-  pooledDb: () => db,
-}));
 
 import { GET } from '../src/pages/sitemap.xml';
 import { loadLiveRecords } from '../src/server/directory';
+import { publicPaths } from '../src/server/public/pages';
+import { __resetStaticSelectors } from '../src/data';
+import { __setDirectory, __setRecords } from '../src/data/dataset';
 import { RecordSelectors } from '../src/data/selectors';
 
 const CITY_ID = '00000000-0000-0000-0011-000000000001';
@@ -36,7 +43,10 @@ const HOSTING_AMBASSADOR_ID = '00000000-0000-0000-0012-000000000001';
 /** A second published ambassador, so "published" and "resolvable" can differ. */
 const OTHER_AMBASSADOR_ID = '00000000-0000-0000-0012-000000000002';
 
-/** The slugs `/events/[slug]` would render, read the way the route reads them. */
+/**
+ * The slugs `/events/[slug]` should have a page for, derived again from the
+ * database rather than from the list under test.
+ */
 async function routeResolvableEventSlugs(): Promise<Set<string>> {
   const selectors = new RecordSelectors(await loadLiveRecords(db));
   return new Set(selectors.eventBySlug.keys());
@@ -128,10 +138,27 @@ describe('the sitemap and the event route agree on which events exist', () => {
         status: 'draft',
       },
     ]);
-  });
+
+    // The snapshot the prebuild would write, as the build then reads it.
+    const records = await loadLiveRecords(db);
+    __setRecords(records);
+    __setDirectory(await loadDirectory(db, records));
+    __resetStaticSelectors();
+  }, 60_000);
 
   afterAll(async () => {
+    __setRecords(undefined);
+    __setDirectory(undefined);
+    __resetStaticSelectors();
     await db?.$close();
+  });
+
+  it('builds exactly those event pages: the route and the sitemap read one list', async () => {
+    const built = new Set(publicPaths().events.map((event) => event.slug));
+    expect([...built].sort()).toEqual([...(await routeResolvableEventSlugs())].sort());
+    expect(readFileSync('src/pages/events/[slug].astro', 'utf8')).toContain(
+      'return publicPaths().events.map(({ slug }) => ({ params: { slug } }));',
+    );
   });
 
   it('offers a crawler exactly the event pages the route resolves', async () => {

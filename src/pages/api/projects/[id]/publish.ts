@@ -1,9 +1,10 @@
 /**
- * PUBLISH. INSTANTLY, AND WITHOUT AN EDITOR.
+ * PUBLISH. WITHOUT AN EDITOR.
  *
- * §13: publishing is immediate for a normal user. There is no approval queue
- * for member-owned projects, and admin is reactive — it restricts what has
- * been reported, it does not gate what has been written.
+ * §13: there is no approval queue for member-owned projects, and admin is
+ * reactive — it restricts what has been reported, it does not gate what has
+ * been written. The project is public in the database at once; its page
+ * shows after the next rebuild.
  *
  * ── WHAT THIS STILL REFUSES ──────────────────────────────────────────────
  *
@@ -22,7 +23,7 @@
  * After publication, the owner's Builder record (builders.ownerMemberId =
  * projects.ownerMemberId) is inserted into project_builders. This is what
  * makes the "Made by" sidebar link and the builder profile project list work
- * without a Git commit or nightly rebuild.
+ * without a Git commit.
  *
  * The attribution uses ON CONFLICT DO NOTHING, so re-publishing or
  * concurrent publishes do not duplicate rows. If the member has not yet
@@ -41,6 +42,7 @@ import * as schema from '../../../../../db/schema';
 import { guardMutation, json } from '@/server/http/guard';
 import { publishBlockers } from '@/server/members/projects';
 import { transitionProject } from '@/server/projects/lifecycle';
+import { websiteUpdate } from '@/server/rebuild';
 import { publishProjectCover } from '@/server/media/covers';
 
 export const prerender = false;
@@ -112,17 +114,19 @@ export const POST: APIRoute = async ({ request, params }) => {
   }
 
   /**
-   * `/projects/[slug]` and `/projects/` are server-rendered and read Neon, so
-   * the project is live the moment this returns, subject only to the bounded
-   * public cache TTL documented in docs/caching.md.
+   * `/projects/[slug]` and `/projects/` are built ahead of time, so the
+   * project shows after the rebuild `transitionProject()` has just asked for
+   * (docs/caching.md). `websiteUpdate` says when that will be, in the terms the
+   * editor's sentences use (src/lib/website-update.ts): the page at `url`
+   * does not exist until then. The `detailLive` and `listingLive` flags this
+   * used to return said it did.
    */
   return json(
     {
       ok: true,
       slug: result.slug,
       url: `/projects/${result.slug}/`,
-      detailLive: true,
-      listingLive: true,
+      websiteUpdate: result.rebuild ? websiteUpdate(result.rebuild) : 'later',
     },
     200,
   );

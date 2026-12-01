@@ -1,22 +1,20 @@
 ---
-import { privateCache, publicCache } from '@/server/http/cache';
-import { eventProjects } from '@/server/public/pages';
-import { logReadFailure } from '@/server/public/read-failure';
-import { directoryHref } from '@/server/public/projects';
-import { loadLiveRecords } from '@/server/directory';
-import { RecordSelectors } from '@/data/selectors';
-export const prerender = false;
-const _rs = await loadLiveRecords();
-const selectors = new RecordSelectors(_rs);
+import { getStatic, site } from '@/data';
+import { directoryHref } from '@/lib/directory-filter';
+import { eventProjects, publicPaths } from '@/server/public/pages';
 
-publicCache(Astro);
+// Built ahead of time, one page per public event, from the prebuild's snapshot.
+export function getStaticPaths() {
+  return publicPaths().events.map(({ slug }) => ({ params: { slug } }));
+}
+
+const selectors = getStatic();
 
 import type { ImageMetadata } from 'astro';
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import ProjectGrid from '@/components/ProjectGrid.astro';
-import { site } from '@/data';
 import {
   formatDate,
   formatDayLong,
@@ -24,7 +22,6 @@ import {
   formatTime,
   isoDateTime,
   relativeDay,
-  istInstant,
   formatDateLong,
 } from '@/lib/datetime';
 import { eventPlate } from '@/lib/event-plate';
@@ -37,16 +34,16 @@ import { titles, trail } from '@/lib/seo';
 import {
   isForthcoming,
   isRegistrationOpen,
+  labelSaysToday,
   lifecycleLabel,
   lifecycleOf,
   lifecycleTone,
 } from '@/lib/status';
 
 const { slug } = Astro.params;
-if (!slug) return Astro.rewrite('/not-found/');
-
-const event = selectors.eventBySlug.get(slug);
-if (!event) return Astro.rewrite('/not-found/');
+const event = selectors.eventBySlug.get(slug ?? '');
+// `getStaticPaths` names public events only. If this ever misses, the build stops.
+if (!event) throw new Error(`/events/${slug}/ is not a public event.`);
 
 const lifecycle = lifecycleOf(event);
 const speakers = selectors.speakersOf(event);
@@ -106,22 +103,11 @@ const shareImage = plate?.src;
  * Projects built here: the SAME query and visibility predicate as the
  * Project Directory (`publicProjectsForEvent`), joined on this event's UUID —
  * so the event page, its directory filter and every project's "Built at"
- * badge can never disagree about which projects, or how many.
+ * badge can never disagree about which projects, or how many. Read by the
+ * prebuild: a read that fails stops the build, so there is no "could not
+ * load" state to render here.
  */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let projectsFailed = false;
-const built = UUID.test(event.id)
-  ? await eventProjects(event.id, 12).catch((error: unknown) => {
-      // Unknown is not "none": the empty-room invitation below must not claim
-      // there are no projects when we simply could not read them. The event
-      // itself rendered, so this stays a 200 — but one the CDN never stores
-      // (and still indexable): the next request should try again.
-      logReadFailure('event-projects', error);
-      privateCache(Astro, false);
-      projectsFailed = true;
-      return { items: [], total: 0 };
-    })
-  : { items: [], total: 0 };
+const built = eventProjects(event.id);
 const outputs = built.items;
 const recaps = selectors.storiesForEvent(event.slug);
 const isPast = lifecycle === 'past';
@@ -220,12 +206,6 @@ const entry = isForthcoming(event)
   : venue
     ? `At ${venue}.`
     : '';
-// Only a room still ahead can go stale; a cancelled one must never flip to "Past".
-const endsAt = !isForthcoming(event)
-  ? undefined
-  : event.endTime
-    ? isoDateTime(event.date, event.endTime)
-    : new Date(istInstant(event.date, event.startTime).getTime() + 2 * 3600000).toISOString();
 // A regex, not a URL parse that can throw: registrationLink() passes a non-URL through unchanged.
 const onLuma = /^https?:\/\/([^/?#]+\.)?(luma\.com|lu\.ma)([/?#:]|$)/i.test(registerHref ?? '');
 const organisations = listJoin(event.host.organisations ?? []);
@@ -302,15 +282,27 @@ const written = [
           />
         )
       }
-      <div class="event-copy">
+      {
+        /* The label, the day count and Register follow the visitor's clock: src/scripts/event-clock.ts. */
+      }
+      <div
+        class="event-copy"
+        data-event-clock
+        data-date={event.date}
+        data-start={event.startTime}
+        data-end={event.endTime}
+        data-override={event.statusOverride}
+      >
         {
           lifecycle !== 'past' && (
-            <p class="event-status" data-event-end={endsAt}>
-              <span class:list={['pip', `pip-${lifecycleTone(lifecycle)}`]}>
+            <p class="event-status">
+              <span class:list={['pip', `pip-${lifecycleTone(lifecycle)}`]} data-clock-label>
                 {lifecycleLabel(lifecycle)}
               </span>
-              {lifecycle !== 'cancelled' && (
-                <span class="event-when">{relativeDay(event.date)}</span>
+              {lifecycle !== 'cancelled' && !labelSaysToday(lifecycle) && (
+                <span class="event-when" data-clock-when>
+                  {relativeDay(event.date)}
+                </span>
               )}
             </p>
           )
@@ -330,7 +322,7 @@ const written = [
         }
         {
           canRegister && registerHref && (
-            <p class="event-actions">
+            <p class="event-actions" data-clock-register>
               <a
                 class="btn btn-primary event-register"
                 href={registerHref}
@@ -488,21 +480,7 @@ const written = [
   }
 
   {
-    projectsFailed && (
-      <Section id="projects" tone="sunk" labelledby="projects-heading">
-        <div class="section-head">
-          <h2 id="projects-heading">Projects built here</h2>
-        </div>
-        <p class="event-text" role="status">
-          The projects from this event could not be loaded right now.{' '}
-          <a href="/projects/">See all projects</a>
-        </p>
-      </Section>
-    )
-  }
-
-  {
-    isPast && built.total === 0 && !projectsFailed && (
+    isPast && built.total === 0 && (
       <Section id="projects" tone="sunk" labelledby="projects-heading">
         <div class="event-body">
           <h2 id="projects-heading" class="event-h2">
@@ -610,18 +588,7 @@ const written = [
   }
 
   <script>
-    // A stale CDN copy can outlive the event: once it has ended, say so and drop the Register button.
-    const status = document.querySelector('.event-status[data-event-end]');
-    const end = status?.getAttribute('data-event-end');
-    if (status && end && Date.now() >= new Date(end).getTime()) {
-      const pip = status.querySelector('.pip');
-      if (pip) {
-        pip.className = 'pip pip-archive';
-        pip.textContent = 'Past';
-      }
-      status.querySelector('.event-when')?.remove();
-      document.querySelector('.event-actions')?.remove();
-    }
+    import '@/scripts/event-clock';
   </script>
 </Base>
 

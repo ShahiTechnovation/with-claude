@@ -63,6 +63,14 @@ export function lifecycleLabel(lifecycle: EventLifecycle): string {
 }
 
 /**
+ * "Today" and "Happening now" already say which day it is, so the relative day
+ * is not printed beside them: the event page read "Happening now today".
+ */
+export function labelSaysToday(lifecycle: EventLifecycle): boolean {
+  return lifecycle === 'today' || lifecycle === 'live';
+}
+
+/**
  * Which visual treatment a lifecycle gets. Kept here so the mapping lives with
  * the logic rather than being re-guessed in every component.
  */

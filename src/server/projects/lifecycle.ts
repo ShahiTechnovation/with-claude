@@ -26,6 +26,7 @@
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from '../../../db/schema';
+import { requestRebuild, type RebuildOutcome } from '../rebuild';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -46,13 +47,7 @@ export type LegacyStatus = (typeof schema.contentStatus.enumValues)[number];
 export type ProjectRole = 'owner' | 'collaborator' | 'contributor';
 
 export type ProjectAction =
-  | 'read'
-  | 'edit'
-  | 'upload_media'
-  | 'publish'
-  | 'archive'
-  | 'restore'
-  | 'manage_collaborators';
+  'read' | 'edit' | 'upload_media' | 'publish' | 'archive' | 'restore' | 'manage_collaborators';
 
 /**
  * THE MATRIX. Owner does everything; a collaborator edits content and may
@@ -140,7 +135,12 @@ export async function projectAccess(
         eq(schema.projectMembers.memberId, memberId),
       ),
     )
-    .where(and(eq(schema.projects.id, projectId), sql`${schema.projects.publicationStatus} <> 'deleted'`));
+    .where(
+      and(
+        eq(schema.projects.id, projectId),
+        sql`${schema.projects.publicationStatus} <> 'deleted'`,
+      ),
+    );
 
   if (!row) return null;
 
@@ -199,9 +199,7 @@ export function isPublicProject(row: {
   moderationState: string;
   deletedAt?: Date | string | null;
 }): boolean {
-  return (
-    row.publicationStatus === 'published' && row.moderationState === 'clean' && !row.deletedAt
-  );
+  return row.publicationStatus === 'published' && row.moderationState === 'clean' && !row.deletedAt;
 }
 
 /** Moderation states that stop an owner publishing. */
@@ -281,6 +279,8 @@ export type TransitionResult =
       to: PublicationStatus;
       slug: string;
       auditId: string;
+      /** What the rebuild limiter did, when this changed what the public sees. */
+      rebuild?: RebuildOutcome;
     }
   | { ok: false; status: 403 | 404 | 409 | 422; error: string; blockers?: unknown };
 
@@ -292,6 +292,8 @@ export interface TransitionOptions {
   within?: (tx: AnyDatabase, access: ProjectAccess) => Promise<void>;
   /** Refuse with this result before writing, e.g. publish blockers. */
   precheck?: (access: ProjectAccess) => Promise<TransitionResult | null>;
+  /** Injected by the tests. Production asks the rebuild limiter. */
+  rebuild?: typeof requestRebuild;
 }
 
 /**
@@ -398,7 +400,24 @@ export async function transitionProject(
       return entry.id;
     });
 
-    return { ok: true, from, to, slug: project.slug, auditId };
+    /**
+     * The public pages are built ahead of time, so a change to what the
+     * public sees reaches them through a rebuild. Asked for only when the
+     * project was public before this or is public after it: restoring an
+     * archived project to a draft, or archiving a draft, shows nowhere. Never
+     * urgent, and counted against this member's share of the day: a member's
+     * own action waits its turn in the limiter, so one member cannot spend
+     * the day's deployments.
+     */
+    const moderation = { moderationState: project.moderationState };
+    const wasPublic = isPublicProject({ ...moderation, publicationStatus: from });
+    const isPublic = isPublicProject({ ...moderation, publicationStatus: to });
+    const rebuild =
+      wasPublic || isPublic
+        ? await (options.rebuild ?? requestRebuild)({ member: memberId }, { db })
+        : undefined;
+
+    return { ok: true, from, to, slug: project.slug, auditId, ...(rebuild ? { rebuild } : {}) };
   } catch (error) {
     if (error instanceof ConcurrentTransition) {
       return {

@@ -1,12 +1,13 @@
 ---
-import { publicCache } from '@/server/http/cache';
-import { loadLiveRecords } from '@/server/directory';
-import { RecordSelectors } from '@/data/selectors';
-export const prerender = false;
-const _rs = await loadLiveRecords();
-const selectors = new RecordSelectors(_rs);
+import { getStatic } from '@/data';
+import { publicPaths } from '@/server/public/pages';
 
-publicCache(Astro);
+// Built ahead of time, one page per public city (quiet ones too), from the prebuild's snapshot.
+export function getStaticPaths() {
+  return publicPaths().cities.map(({ slug }) => ({ params: { slug } }));
+}
+
+const selectors = getStatic();
 
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
@@ -30,10 +31,9 @@ import { titles, trail } from '@/lib/seo';
 import { plural } from '@/lib/words';
 
 const { slug } = Astro.params;
-if (!slug) return Astro.rewrite('/not-found/');
-
-const city = selectors.getCity(slug);
-if (!city) return Astro.rewrite('/not-found/');
+const city = selectors.getCity(slug ?? '');
+// `getStaticPaths` names public cities only. If this ever misses, the build stops.
+if (!city) throw new Error(`/cities/${slug}/ is not a public city.`);
 
 const signal = selectors.citySignal(city);
 const live = isLive(signal.state);
@@ -103,7 +103,7 @@ const schema = [
 
 // Navigable always, indexable only once there is something in it. The rule
 // itself lives in `src/lib/indexable.ts` because the sitemap reads it too.
-const indexable = isCityIndexable(city, _rs);
+const indexable = isCityIndexable(city, selectors.rs);
 
 // Grounds alternate over the sections that actually render, so two bands of the same tone never meet.
 let ground: 'paper' | 'sunk' = 'paper'; // the page head

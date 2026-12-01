@@ -33,12 +33,11 @@
  *
  * ── WHEN IT ACTUALLY BECOMES VISIBLE ─────────────────────────────────────
  *
- * `/builders/[slug]` and `/builders/` are both SSR (`prerender = false`) and
- * query Neon directly. A published profile is immediately visible at
- * `/builders/[slug]` — no rebuild needed, no CDN purge delay. The deploy hook
- * is still called so other static pages that include the builder (sitemap,
- * /discover search index) are updated on the next Vercel deployment, but the
- * profile page itself is live the moment the transaction commits.
+ * After the next rebuild. `/builders/[slug]`, `/builders/`, the sitemap and
+ * the search index are all built ahead of time from the prebuild's snapshot,
+ * so publishing asks for a rebuild (`requestRebuild()`, never urgent) and the
+ * profile shows when that build is promoted. If the limiter holds the request
+ * back, it rides the next rebuild of any kind, the nightly one at the latest.
  *
  * The authenticated `/me` view reads Neon directly and is always immediate.
  */
@@ -47,8 +46,10 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from '../../../db/schema';
 import type { Member } from '../auth/member';
 import { canPublish } from '../auth/member';
+import { requestRebuild, type RebuildOptions, type RebuildOutcome } from '../rebuild';
 import { isPlaceholderUsername } from './username';
 import { projectToBuilder, type ProfileRow } from './profile';
+import { changedFields } from './projects';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -58,7 +59,20 @@ export type PublishFailure =
   | { ok: false; status: 422; error: string; field?: string };
 
 export type PublishResult =
-  | { ok: true; slug: string; builderId: string; created: boolean; auditId: string }
+  | {
+      ok: true;
+      slug: string;
+      builderId: string;
+      created: boolean;
+      auditId: string;
+      /** What the rebuild limiter did. Absent when asking for a rebuild failed outright. */
+      rebuild?: RebuildOutcome;
+      /**
+       * The public profile already said all of this: nothing a visitor can see
+       * changed, so no rebuild was asked for.
+       */
+      unchanged?: true;
+    }
   | PublishFailure;
 
 /**
@@ -100,7 +114,12 @@ export function missingForPublish(profile: ProfileRow): string[] {
 export async function publishProfile(
   member: Member,
   db: AnyDatabase,
-  deploy: () => Promise<void> = triggerDeploy,
+  /**
+   * Injected by the tests. Production asks the rebuild limiter; a member's
+   * publish is never urgent, and counts against that member's share of the day.
+   */
+  deploy: (options: RebuildOptions) => Promise<unknown> = (options) =>
+    requestRebuild(options, { db }),
 ): Promise<PublishResult> {
   if (!canPublish(member)) {
     return { ok: false, status: 403, error: 'This account cannot publish right now.' };
@@ -123,7 +142,18 @@ export async function publishProfile(
   }
 
   const [owned] = await db
-    .select({ id: schema.builders.id, slug: schema.builders.slug, source: schema.builders.source })
+    .select({
+      id: schema.builders.id,
+      slug: schema.builders.slug,
+      source: schema.builders.source,
+      // What a publish may write, as it is now, to tell an update from a repeat.
+      name: schema.builders.name,
+      bio: schema.builders.bio,
+      role: schema.builders.role,
+      cityId: schema.builders.cityId,
+      imageId: schema.builders.imageId,
+      status: schema.builders.status,
+    })
     .from(schema.builders)
     .where(eq(schema.builders.ownerMemberId, member.id));
 
@@ -132,10 +162,20 @@ export async function publishProfile(
     let finalSlug: string;
     let finalCreated: boolean;
     let finalAuditId: string;
+    /**
+     * Whether anything a visitor can see changed. "Update public profile"
+     * pressed again with nothing edited writes the same row: it must not ask
+     * for a rebuild (each one reads the whole record from the database), and
+     * it must not move `updated_at`, which the account area compares with the
+     * website's copy to say "Live" or "Updating".
+     */
+    let changed = true;
 
     if (owned) {
       // ── Case 1: a row this member already owns ──────────────────────
       const patch = projectToBuilder(profile, owned.source);
+      const { updatedAt: _stamp, ...projected } = patch;
+      changed = owned.status !== 'published' || changedFields(owned, projected).length > 0;
 
       const [audit] = await tx
         .insert(schema.auditLog)
@@ -151,15 +191,18 @@ export async function publishProfile(
         })
         .returning({ id: schema.auditLog.id });
 
-      await tx
-        .update(schema.builders)
-        .set({ ...patch, status: 'published' })
-        .where(
-          // OWNERSHIP IN THE WHERE CLAUSE, not only in the check above. Even
-          // if something upstream were wrong, this statement cannot touch a
-          // row belonging to somebody else.
-          and(eq(schema.builders.id, owned.id), eq(schema.builders.ownerMemberId, member.id)),
-        );
+      // Nothing to write when the row already says all of it.
+      if (changed) {
+        await tx
+          .update(schema.builders)
+          .set({ ...patch, status: 'published' })
+          .where(
+            // OWNERSHIP IN THE WHERE CLAUSE, not only in the check above. Even
+            // if something upstream were wrong, this statement cannot touch a
+            // row belonging to somebody else.
+            and(eq(schema.builders.id, owned.id), eq(schema.builders.ownerMemberId, member.id)),
+          );
+      }
 
       finalBuilderId = owned.id;
       finalSlug = owned.slug;
@@ -222,7 +265,7 @@ export async function publishProfile(
 
     // ── A staged portrait becomes public with the profile ───────────────
     if (profile.avatarMediaId) {
-      await tx
+      const published = await tx
         .update(schema.media)
         .set({ status: 'published', updatedAt: new Date() })
         .where(
@@ -231,7 +274,10 @@ export async function publishProfile(
             eq(schema.media.ownerMemberId, member.id),
             eq(schema.media.status, 'staged'),
           ),
-        );
+        )
+        .returning({ id: schema.media.id });
+      // A portrait that was staged is public from here on.
+      if (published.length > 0) changed = true;
     }
 
     // ── Update publication timestamp atomically ──────────────────────────
@@ -249,67 +295,51 @@ export async function publishProfile(
       .where(
         and(
           eq(schema.projects.ownerMemberId, member.id),
-          eq(schema.projects.publicationStatus, 'published')
-        )
+          eq(schema.projects.publicationStatus, 'published'),
+        ),
       );
 
     if (uncreditedProjects.length > 0) {
-      await tx
+      const credited = await tx
         .insert(schema.projectBuilders)
         .values(
           uncreditedProjects.map((p) => ({
             projectId: p.id,
             builderId: finalBuilderId,
             position: 0,
-          }))
+          })),
         )
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ projectId: schema.projectBuilders.projectId });
+      // A project that gained its credit shows it on its page.
+      if (credited.length > 0) changed = true;
     }
 
-    return { slug: finalSlug, builderId: finalBuilderId, created: finalCreated, auditId: finalAuditId };
+    return {
+      slug: finalSlug,
+      builderId: finalBuilderId,
+      created: finalCreated,
+      auditId: finalAuditId,
+      changed,
+    };
   });
 
+  const { changed, ...published } = result;
+  // The public profile already said all of this: no rebuild, and the caller is told.
+  if (!changed) return { ok: true, ...published, unchanged: true };
+
   // Outside the transaction, and its failure is not this call's failure.
+  let rebuild: RebuildOutcome | undefined;
   try {
-    await deploy();
+    const asked = await deploy({ member: member.id });
+    if (asked && typeof asked === 'object' && 'triggered' in asked) {
+      rebuild = asked as RebuildOutcome;
+    }
   } catch (error) {
-    console.error('[publish] the deploy hook could not be called:', error);
+    console.error('[publish] the rebuild could not be asked for:', error);
   }
 
-  return { ok: true, ...result };
-}
-
-/**
- * Ask Vercel to rebuild.
- *
- * The same hook the admin uses. Absent configuration is not an error — it
- * means the profile is in the database and will appear on the next build,
- * which for a local development database is exactly right.
- */
-export async function triggerDeploy(): Promise<void> {
-  const hook = process.env.VERCEL_DEPLOY_HOOK_URL;
-  if (!hook) return;
-  await fetch(hook, { method: 'POST' });
-}
-
-/**
- * Unlist a published profile.
- *
- * NOT a delete, and not `archived` either — archiving is a moderator's
- * takedown and it would be wrong for a member's own choice to write the same
- * state a moderation action writes, because the audit trail would then
- * conflate the two. The row stays `published` and `visibility` decides whether
- * it is promoted or indexed.
- */
-export async function setVisibility(
-  member: Member,
-  visibility: (typeof schema.profileVisibility.enumValues)[number],
-  db: AnyDatabase,
-): Promise<void> {
-  await db
-    .update(schema.memberProfiles)
-    .set({ visibility, updatedAt: new Date() })
-    .where(eq(schema.memberProfiles.memberId, member.id));
+  return { ok: true, ...published, ...(rebuild ? { rebuild } : {}) };
 }
 
 /** The builder row this member owns, if any. */

@@ -41,6 +41,15 @@ opts out with `export const prerender = false`. The set of on-demand routes is
 dynamic route is written down there. That is what stops the archive drifting
 into an application one convenient route at a time.
 
+It did drift once. By November 2026 the homepage, events, cities,
+ambassadors, builders, projects, search, the gallery and the sitemap were all
+rendered on demand, each reading Neon per request behind a 30-second CDN
+cache. Crawlers on those pages kept the database awake about 17 hours a day
+and three free limits ran out. They are files again: the on-demand routes are
+the API, the account area (`/me/`, the moderator's view inside it) and the
+on-demand not-found page. `docs/caching.md` has what is served how, and how a
+change reaches the site.
+
 Two rules keep credentials away from the browser, both enforced by that suite:
 
 - A **prerendered** route must never import `db/client`, `db/pool` or
@@ -65,7 +74,23 @@ comparing one value rather than forty pairs of functions
 (`tests/equivalence.test.ts`, `tests/equivalence-neon.test.ts`).
 
 `db/snapshot.ts` runs in `prebuild` and reads the database **once**, before
-`astro build`. The render path reads that snapshot.
+`astro build`. The render path reads that snapshot, and `astro build` opens no
+connection. The snapshot has two sections:
+
+- `records` — the `RecordSet`, from `loadRecordSet()`.
+- `directory` — what the project and builder pages render and the record set
+  does not hold: the Project Directory's cards and counts, each project page
+  (with its neighbours), each event's projects, and each public builder's row
+  and projects. `loadDirectory()` fills it by calling the readers in
+  `src/server/public/projects.ts` and `src/server/directory.ts`, the same
+  functions that ran per request while those pages were on demand.
+
+With `DATA_SOURCE=ts` there is no database, so `directory` is empty: /projects/
+says no projects are published yet, and no project or builder page is written.
+`npm run dev` takes the snapshot first as well (`predev`).
+
+A read that fails stops the prebuild, so the build fails and the deployment
+that is live stays live. No public page has a "could not load" state.
 
 ---
 
@@ -162,14 +187,20 @@ logs them, rather than throwing and failing the whole build for one bad row.
 
 ### Freshness — stated precisely
 
-- `/projects/[slug]` is **SSR**. A newly published project is live immediately.
-- `/projects/` (the listing) and the search index are **prerendered**. They pick
-  it up at the next build, which the nightly rebuild guarantees.
-- `/sitemap.xml` is **SSR**, read live from Neon.
+Every public page is **prerendered**: `/projects/[slug]`, `/projects/`, the
+builder pages, the search index and `/sitemap.xml` included. A newly published
+project is public in the database at once and shows on the site after the
+next rebuild, which publishing asks for (`requestRebuild()` in
+`src/server/rebuild.ts`). If the limiter holds that request back, it rides the
+next rebuild of any kind, the nightly one at the latest.
 
-The publish response says so explicitly (`detailLive`,
-`listingRefreshesOnNextBuild`) rather than letting the UI imply "instant"
-everywhere.
+`/projects/` carries every public card on one page and filters it in the
+browser (`src/scripts/directory.ts`, with the rules in
+`src/lib/directory-filter.ts`, the ones `listPublicProjects()` applies in
+SQL). The URL is still the state: `?event=…&category=…&q=…`.
+
+The account area's wording still says "live" in places. What it should say
+now that publishing is not instant is an open copy decision.
 
 ---
 
@@ -477,7 +508,8 @@ The score is **derived on every build** and never stored, which is what makes
 determinism provable: no cached total can disagree with the rows, because no
 total is cached. The admin's "recalculate" is therefore honestly a public
 rebuild, and it reuses `triggerDeploy()` rather than reading the deploy hook
-itself — one deploy path, enforced by `tests/admin-isolation.test.ts`.
+itself — one deploy path, `requestRebuild()` in `src/server/rebuild.ts`,
+enforced by `tests/admin-isolation.test.ts` and `tests/rebuild.test.ts`.
 
 ### Labelling
 
@@ -505,8 +537,16 @@ otherwise the same human would appear twice under two URLs.
 
 ## 7. Moderation and audit
 
-Admin is **not** a publishing gate. Members publish instantly; moderators act
-reactively — dismiss, restrict, restore, archive, soft-delete.
+Admin is **not** a publishing gate. Members publish without review; moderators
+act reactively — dismiss, restrict, restore, archive, soft-delete. Either way
+the change is in the database at once and on the website after the rebuild it
+asks for (`docs/caching.md`): a takedown's rebuild is never held back.
+
+A moderator sees a record, hidden or not, at `/me/moderate/projects/<slug>/`
+or `/me/moderate/builders/<slug>/`, with the controls. The public pages are
+prebuilt, the same file for everybody, and carry none. `?moderate=1` on a
+public address redirects there (`vercel.json`), and the admin's report page
+links to it. Everyone else gets the same 404 for a real slug and a made-up one.
 
 Every moderator mutation writes to `audit_log`, which is **append-only**: a
 trigger from migration 0001 refuses every `UPDATE`. The ambassador and
@@ -567,9 +607,14 @@ expression there does not produce hourly runs:
 | `/api/cron/events-sync` | `45 21` | fetch and reconcile the feed             |
 | `/api/cron/rebuild`     | `30 22` | deploy hook, so prerendered pages see it |
 
-Order matters: writing an event to Neon does not put a page on the CDN. Sync
-first, rebuild 45 minutes later. The feed itself advertises
-`REFRESH-INTERVAL:PT12H`, so daily is well within what it asks for.
+Writing an event to Neon does not put a page on the CDN, so a sync that
+changed a public record asks for a rebuild itself. It cannot rely on running
+before the nightly one: Hobby crons fire anywhere inside an hour. The feed
+itself advertises `REFRESH-INTERVAL:PT12H`, so daily is well within what it
+asks for.
+
+Every rebuild goes through `requestRebuild()` (`src/server/rebuild.ts`), which
+limits how often the deploy hook is called. `docs/caching.md` has the rules.
 
 Both routes require `Authorization: Bearer $CRON_SECRET`. **No secret
 configured is a 503, not a bypass** — an open endpoint that hammers a
@@ -591,7 +636,7 @@ Required in production:
 | `PUBLIC_PRIVY_APP_ID`           | browser; without it Privy cannot initialise |
 | `PRIVY_APP_ID`                  | server; must be the same app                |
 | `RESEND_API_KEY`, `RESEND_FROM` | transactional mail                          |
-| `VERCEL_DEPLOY_HOOK_URL`        | nightly rebuild                             |
+| `VERCEL_DEPLOY_HOOK_URL`        | every rebuild; set on both Vercel projects  |
 
 Optional: `PRIVY_VERIFICATION_KEY` (JWKS fallback otherwise),
 `PRIVY_APP_SECRET` (only for SDK calls that need it), `LUMA_*` (all default to
@@ -664,11 +709,12 @@ deleted to make a test pass.
 Public pages carry canonical URL, title, description, OG data and structured
 data. `/me/*`, `/admin/*` and `/api/*` are `noindex`.
 
-`/sitemap.xml` is SSR and reads Neon directly, so a newly published project or
-profile appears without waiting for a build. It enumerates only public routes,
-filtered on the same predicates the pages use — projects on
-`published` + `clean`, builders on `published` + `clean|reported`, events on
-`published`, ambassadors on `published`, cities via `indexableCityPaths()`.
+`/sitemap.xml` is written by the build, from `publicPaths()` in
+`src/server/public/pages.ts`: the list every record page's `getStaticPaths`
+reads, so it names exactly the pages the build wrote. Two kinds of page are
+built and left out: an unlisted builder, and a city whose own page is
+`noindex`. `public/robots.txt` keeps crawlers out of `/me/`, `/api/` and
+`/_image`.
 
 Ambassador pages are indexable public profiles: each carries a canonical URL,
 title, description, OG data and `Person` + `ProfilePage` structured data whose

@@ -16,7 +16,9 @@ import { pooledDb } from '@db/pool';
 import * as dbSchema from '@db/schema';
 import { eq } from 'drizzle-orm';
 import { assertSameOrigin } from '@/server/session';
-import { moderationRequest, STATE_COLUMN, type ModeratableType } from '@/server/moderation';
+import { backTo, moderationRequest, STATE_COLUMN, type ModeratableType } from '@/server/moderation';
+// Relative: the root test suite imports this route, and there `@/` is the public site's `src`.
+import { triggerDeploy } from '../../../../../../server/publishing';
 
 export const prerender = false;
 
@@ -109,15 +111,19 @@ export const POST: APIRoute = async ({ request, params, locals }) => {
     return fail(404, 'not_found', `No ${type} with that id.`);
   }
 
-  // Note: For user-generated pages, targeted invalidation should happen here.
-  // In a real Vercel environment, we would use the revalidate API.
-  // For now, Astro will revalidate since ISR cache is set to 60s for dynamic pages.
+  // The public pages are built ahead of time, so the action shows after a rebuild.
+  // Restrict, archive and delete are takedowns: urgent, never held back by the
+  // limiter. Its outcome cannot undo the write above (`src/server/rebuild.ts`),
+  // and it never throws. What it decides here is one thing: whether the page
+  // the moderator returns to has to say that the website was not told.
+  const outcome = await triggerDeploy({ urgent: action !== 'restore' });
+  const notTold = action !== 'restore' && outcome?.triggered !== true;
 
   // Redirect back to referring page or reports
   const referer = request.headers.get('referer');
   return new Response(null, {
     status: 303,
-    headers: { Location: referer || `/moderation`, 'Cache-Control': 'no-store' },
+    headers: { Location: backTo(referer || `/moderation`, notTold), 'Cache-Control': 'no-store' },
   });
 };
 

@@ -30,7 +30,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { pooledDb } from '@db/pool';
-import { deployMessage, triggerDeploy } from './publishing';
+import { deployMessage, triggerDeploy, type DeployOutcome } from './publishing';
 import {
   clearPrimaryHost,
   removeHostCredit,
@@ -101,7 +101,10 @@ export async function listAmbassadors(db: Db = pooledDb()): Promise<AmbassadorRo
     db.select({ id: schema.cities.id, name: schema.cities.name }).from(schema.cities),
     db.select({ id: schema.builders.id, slug: schema.builders.slug }).from(schema.builders),
     db
-      .select({ memberId: schema.memberProfiles.memberId, username: schema.memberProfiles.username })
+      .select({
+        memberId: schema.memberProfiles.memberId,
+        username: schema.memberProfiles.username,
+      })
       .from(schema.memberProfiles),
     db
       .select({
@@ -211,12 +214,14 @@ export async function createAmbassador(
   } catch {
     return {
       ok: false,
-      error: 'Name, city and "how this was verified" are all required. An ambassador record without provenance is not one.',
+      error:
+        'Name, city and "how this was verified" are all required. An ambassador record without provenance is not one.',
     };
   }
 
   const slug = blank(form.get('slug')) ?? slugify(name);
-  if (!slug) return { ok: false, error: 'That name does not produce a usable slug. Set one by hand.' };
+  if (!slug)
+    return { ok: false, error: 'That name does not produce a usable slug. Set one by hand.' };
 
   try {
     const [row] = await db
@@ -293,13 +298,20 @@ function conflictMessage(error: unknown): string {
   return 'That change could not be saved.';
 }
 
+/**
+ * What an edit here answers. `deploy` is there when the change asked for a
+ * rebuild of the public site, so the route can tell the editor what the
+ * limiter did: started one, or held it back for the next.
+ */
+export type Saved = { ok: true; deploy?: DeployOutcome } | { ok: false; error: string };
+
 /** Edit metadata, the Luma identity, and the links. §36. */
 export async function updateAmbassador(
   id: string,
   form: FormData,
   actor: Actor,
   db: Db = pooledDb(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<Saved> {
   const [existing] = await db
     .select()
     .from(schema.ambassadors)
@@ -308,7 +320,11 @@ export async function updateAmbassador(
 
   const verifiedVia = blank(form.get('verifiedVia'));
   if (!verifiedVia) {
-    return { ok: false, error: 'Provenance cannot be removed. Every ambassador record has to say how the status was confirmed.' };
+    return {
+      ok: false,
+      error:
+        'Provenance cannot be removed. Every ambassador record has to say how the status was confirmed.',
+    };
   }
 
   const values = {
@@ -329,7 +345,9 @@ export async function updateAmbassador(
   }
 
   const changed = Object.entries(values)
-    .filter(([key, value]) => key !== 'updatedAt' && value !== (existing as Record<string, unknown>)[key])
+    .filter(
+      ([key, value]) => key !== 'updatedAt' && value !== (existing as Record<string, unknown>)[key],
+    )
     .map(([key]) => key);
 
   await audit(db, actor, {
@@ -338,6 +356,10 @@ export async function updateAmbassador(
     note: changed.length > 0 ? `changed: ${changed.join(', ')}` : 'no field changed',
   });
 
+  // The public pages are built ahead of time: a published ambassador's edit shows after a rebuild.
+  if (existing.status === 'published' && changed.length > 0) {
+    return { ok: true, deploy: await triggerDeploy() };
+  }
   return { ok: true };
 }
 
@@ -360,7 +382,7 @@ export async function linkMember(
   username: string | null,
   actor: Actor,
   db: Db = pooledDb(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<Saved> {
   if (!username) {
     await db
       .update(schema.ambassadors)
@@ -371,7 +393,7 @@ export async function linkMember(
       entityId: id,
       note: 'member link removed',
     });
-    return { ok: true };
+    return { ok: true, deploy: await triggerDeploy() };
   }
 
   const [profile] = await db
@@ -395,7 +417,7 @@ export async function linkMember(
     entityId: id,
     note: `linked to member @${username.trim().toLowerCase()}`,
   });
-  return { ok: true };
+  return { ok: true, deploy: await triggerDeploy() };
 }
 
 /**
@@ -413,7 +435,7 @@ export async function setAmbassadorStatus(
   status: 'published' | 'archived' | 'draft',
   actor: Actor,
   db: Db = pooledDb(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<Saved> {
   const [existing] = await db
     .select({ status: schema.ambassadors.status, name: schema.ambassadors.name })
     .from(schema.ambassadors)
@@ -433,6 +455,14 @@ export async function setAmbassadorStatus(
     note: `${existing.name} ${status === 'archived' ? 'disabled' : `set to ${status}`}`,
   });
 
+  // Leaving `published` is a takedown, so its rebuild is never held back. Becoming
+  // published is an ordinary one. A move between two unpublished states shows nowhere.
+  if (existing.status === 'published' && status !== 'published') {
+    return { ok: true, deploy: await triggerDeploy({ urgent: true }) };
+  }
+  if (status === 'published' && existing.status !== 'published') {
+    return { ok: true, deploy: await triggerDeploy() };
+  }
   return { ok: true };
 }
 
@@ -452,7 +482,7 @@ export async function correctEventHost(
   options: { ambassadorId: string | null; role: EventHostRole },
   actor: Actor,
   db: Db = pooledDb(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<Saved> {
   const [event] = await db
     .select({ slug: schema.events.slug })
     .from(schema.events)
@@ -463,7 +493,10 @@ export async function correctEventHost(
     if (options.role === 'primary_host') {
       await clearPrimaryHost(db as never, eventId);
     } else {
-      return { ok: false, error: 'Removing a non-primary credit needs the ambassador it belongs to.' };
+      return {
+        ok: false,
+        error: 'Removing a non-primary credit needs the ambassador it belongs to.',
+      };
     }
     await audit(db, actor, {
       action: 'event.host.unlinked',
@@ -471,7 +504,7 @@ export async function correctEventHost(
       entityId: eventId,
       note: `${event.slug}: ${options.role} cleared`,
     });
-    return { ok: true };
+    return { ok: true, deploy: await triggerDeploy() };
   }
 
   try {
@@ -505,7 +538,8 @@ export async function correctEventHost(
     entityId: eventId,
     note: `${event.slug}: ${options.role} set`,
   });
-  return { ok: true };
+  // Who hosts an event decides whether the site shows it, and the leaderboard: a rebuild carries it.
+  return { ok: true, deploy: await triggerDeploy() };
 }
 
 /** Drop one non-primary credit. §37. */
@@ -523,6 +557,7 @@ export async function removeEventCredit(
     entityId: eventId,
     note: `${role} credit removed`,
   });
+  await triggerDeploy();
   return { ok: true };
 }
 
@@ -537,17 +572,18 @@ export async function removeEventCredit(
  * So what a moderator actually needs after changing an attribution is for the
  * PUBLIC SITE to be rebuilt, since the leaderboard lives on prerendered pages.
  * A button labelled "recalculate" that quietly did nothing would be worse than
- * no button.
+ * no button. (Each edit above asks for a rebuild itself now; this asks again
+ * on demand, through the same limiter.)
  *
  * ── WHY IT CALLS `triggerDeploy()` AND DOES NOT READ THE HOOK ────────────
  *
- * `tests/admin-isolation.test.ts` asserts that exactly one module in this
- * application may name the deploy-hook environment variable at all, and it is
- * `server/publishing.ts`. The rule is worth more than the convenience of a
- * second `fetch`: one deploy path means one place where "what starts a
- * production build" is answered, and the first version of this function broke
- * that rule and was caught by that test. Reused rather than reimplemented —
- * which is also §65.
+ * `tests/admin-isolation.test.ts` asserts that no module in this application
+ * names the deploy-hook environment variable at all: `server/publishing.ts`
+ * hands every request to `src/server/rebuild.ts`. The rule is worth more than
+ * the convenience of a second `fetch`: one deploy path means one place where
+ * "what starts a production build" is answered, and the first version of this
+ * function broke that rule and was caught by that test. Reused rather than
+ * reimplemented — which is also §65.
  */
 export async function requestLeaderboardRebuild(
   actor: Actor,
@@ -625,10 +661,7 @@ export async function unattributedIngestedEvents(db: Db = pooledDb()) {
       organizer: schema.eventSourceRecords.organizer,
     })
     .from(schema.events)
-    .leftJoin(
-      schema.eventSourceRecords,
-      eq(schema.eventSourceRecords.eventId, schema.events.id),
-    )
+    .leftJoin(schema.eventSourceRecords, eq(schema.eventSourceRecords.eventId, schema.events.id))
     .where(and(eq(schema.events.status, 'published'), sql`${schema.events.sourceId} IS NOT NULL`))
     .orderBy(desc(schema.events.date))
     .limit(100);
@@ -680,7 +713,11 @@ export async function sourceStatus(db: Db = pooledDb()) {
 /** Published ambassadors, for an attribution select. */
 export async function ambassadorOptions(db: Db = pooledDb()) {
   return db
-    .select({ id: schema.ambassadors.id, name: schema.ambassadors.name, slug: schema.ambassadors.slug })
+    .select({
+      id: schema.ambassadors.id,
+      name: schema.ambassadors.name,
+      slug: schema.ambassadors.slug,
+    })
     .from(schema.ambassadors)
     .where(inArray(schema.ambassadors.status, ['published', 'draft']))
     .orderBy(schema.ambassadors.name);

@@ -331,7 +331,14 @@ export async function loadRecordSet(db: ReadDatabase): Promise<RecordSet> {
       .select()
       .from(schema.media)
       .where(and(eq(schema.media.status, 'published'), isNull(schema.media.deletedAt))),
-    db.select().from(schema.memberProfiles),
+    // Two columns, not the row: the read-only build role is granted these two
+    // and no more (`db/readonly-role.sql`), because the rest is a member's own.
+    db
+      .select({
+        memberId: schema.memberProfiles.memberId,
+        visibility: schema.memberProfiles.visibility,
+      })
+      .from(schema.memberProfiles),
   ]);
 
   // Id → slug, so relationships can be expressed the way the record expresses

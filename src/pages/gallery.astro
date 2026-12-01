@@ -1,30 +1,15 @@
 ---
-export const prerender = false;
-
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
 import { formatDateCompact, isoDateTime } from '@/lib/datetime';
 import { titles, trail } from '@/lib/seo';
-import { privateCache, publicCache } from '@/server/http/cache';
 import { galleryRooms, type GalleryRoom } from '@/server/public/pages';
-import { logReadFailure, type ReadFailure } from '@/server/public/read-failure';
 
-// As on the homepage: a failed read is an uncached 503 with an honest message, never a raw 500.
-let failure: ReadFailure | null = null;
-let rooms: GalleryRoom[] | undefined;
-try {
-  rooms = await galleryRooms();
-  publicCache(Astro);
-} catch (error) {
-  failure = logReadFailure('gallery', error);
-  Astro.response.status = 503;
-  // A photograph with no file stays missing however long the client waits.
-  if (failure !== 'asset-missing') Astro.response.headers.set('Retry-After', '30');
-  privateCache(Astro);
-}
-const devHint = import.meta.env.DEV ? failure : null;
+// Built ahead of time from the prebuild's snapshot. A photograph with no file is left out and
+// logged there (`galleryRooms`), so one bad row never stops a build.
+const rooms = galleryRooms();
 
 // Grid spans [columns, rows] for a room of three or more photos. The grid packs densely, as
 // the browser does below; `fills` checks that every row of it ends up full.
@@ -111,101 +96,67 @@ const layout = (plates: GalleryRoom['plates']) => {
   active="/gallery"
   breadcrumbs={trail({ name: 'Gallery', href: '/gallery' })}
 >
-  {
-    !rooms ? (
-      <Section id="unavailable" labelledby="unavailable-heading">
-        <div class="section-head" role="alert">
-          <h1 id="unavailable-heading">The gallery could not be loaded</h1>
-          <p class="prose">Something went wrong on our side. Please try again in a moment.</p>
-          {devHint === 'schema-behind' && (
-            <p class="prose">
-              <strong>Development:</strong> the database behind <code>DATABASE_URL</code> is missing
-              migrations this code needs. Run <code>npm run db:migrate</code> against it, or point
-              the dev server at a migrated database.
+  <PageIntro title="Photographs from the rooms." />
+
+  <Section id="plates" labelledby="plates-heading">
+    <h2 class="visually-hidden" id="plates-heading">By event, newest first</h2>
+
+    {rooms.length === 0 && <p class="meta">No photographs yet.</p>}
+
+    {
+      rooms.map(({ event, city, plates }, r) => (
+        <section class="room" aria-labelledby={`room-${event.slug}`}>
+          <div class="room-head">
+            <h2 class="t-h3 room-title" id={`room-${event.slug}`}>
+              {event.title}
+            </h2>
+            <p class="meta room-meta">
+              <time datetime={isoDateTime(event.date, event.startTime)}>
+                {formatDateCompact(event.date)}
+              </time>
+              {` · ${city}`}
             </p>
-          )}
-          {devHint === 'asset-missing' && (
-            <p class="prose">
-              <strong>Development:</strong> the database lists a photograph that has no file under
-              <code>src/assets/</code> (the server log names it). Restore the file, or roll back the
-              backfill that added its row: <code>npm run backfill:photos -- rollback</code> with its
-              receipt from <code>imports/</code>.
-            </p>
-          )}
-        </div>
-        <a class="btn" href="/gallery/">
-          <span>Try again</span>
-          <span class="arrow" aria-hidden="true">
-            →
-          </span>
-        </a>
-      </Section>
-    ) : (
-      <>
-        <PageIntro title="Photographs from the rooms." />
+            <a
+              class="link room-link"
+              href={`/events/${event.slug}/`}
+              aria-describedby={`room-${event.slug}`}
+            >
+              Event page
+              <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+          </div>
 
-        <Section id="plates" labelledby="plates-heading">
-          <h2 class="visually-hidden" id="plates-heading">
-            By event, newest first
-          </h2>
-
-          {rooms.length === 0 && <p class="meta">No photographs yet.</p>}
-
-          {rooms.map(({ event, city, plates }, r) => (
-            <section class="room" aria-labelledby={`room-${event.slug}`}>
-              <div class="room-head">
-                <h2 class="t-h3 room-title" id={`room-${event.slug}`}>
-                  {event.title}
-                </h2>
-                <p class="meta room-meta">
-                  <time datetime={isoDateTime(event.date, event.startTime)}>
-                    {formatDateCompact(event.date)}
-                  </time>
-                  {` · ${city}`}
-                </p>
-                <a
-                  class="link room-link"
-                  href={`/events/${event.slug}/`}
-                  aria-describedby={`room-${event.slug}`}
-                >
-                  Event page
-                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                    <path
-                      d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
+          <ul class="room-plates">
+            {layout(plates).map((plate, i) => (
+              <li class:list={plate.classes}>
+                <figure>
+                  <div class="frame">
+                    <Image
+                      src={plate.image}
+                      alt={plate.alt}
+                      widths={[480, 800, 1200, 1600]}
+                      sizes={plate.sizes}
+                      loading={r === 0 && i === 0 ? 'eager' : 'lazy'}
+                      decoding="async"
                     />
-                  </svg>
-                </a>
-              </div>
-
-              <ul class="room-plates">
-                {layout(plates).map((plate, i) => (
-                  <li class:list={plate.classes}>
-                    <figure>
-                      <div class="frame">
-                        <Image
-                          src={plate.image}
-                          alt={plate.alt}
-                          widths={[480, 800, 1200, 1600]}
-                          sizes={plate.sizes}
-                          loading={r === 0 && i === 0 ? 'eager' : 'lazy'}
-                          decoding="async"
-                        />
-                      </div>
-                    </figure>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </Section>
-      </>
-    )
-  }
+                  </div>
+                </figure>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </Section>
 </Base>
 
 <style>

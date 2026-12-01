@@ -24,6 +24,7 @@ import * as schema from '../db/schema';
 import { createTestDatabase, type TestDatabase } from '../db/testing';
 import { RecordSelectors } from '../src/data/selectors';
 import { tsRecordSet } from '../src/data/source-ts';
+import { loadLiveRecords } from '../src/server/directory';
 import { galleryRooms } from '../src/server/public/pages';
 import {
   applyBackfill,
@@ -42,6 +43,10 @@ import {
 import { emitReceipt } from '../scripts/backfill/cli';
 
 let db: TestDatabase;
+
+/** /gallery/ as a build taken from this database now would render it. */
+const liveGallery = async () =>
+  galleryRooms(new RecordSelectors(await loadLiveRecords(db as never)));
 
 // Derived from the record, never from `wantedPhotos()` (the code under test). The `LIVE_SIX`
 // numbers below stay pinned: that baseline is history and does not move.
@@ -117,7 +122,7 @@ describe('the seed reproduces the 81fe1e7 baseline', () => {
     // this script measures the files rather than leaving a later backfill.
     expect(await nullDimensionCount()).toBe(6);
 
-    const rooms = await galleryRooms(db as never);
+    const rooms = await liveGallery();
     expect(rooms).toHaveLength(2);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(6);
   });
@@ -212,7 +217,7 @@ describe('apply', () => {
     expect(wantedPhotos()).toHaveLength(RECORD.length);
 
     // The real check: what the page derives from what rendered.
-    const rooms = await galleryRooms(db as never);
+    const rooms = await liveGallery();
     expect(rooms).toHaveLength(ROOMS.length);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(PLATES);
     for (const plate of rooms.flatMap((room) => room.plates)) {
@@ -550,7 +555,7 @@ describe('an event the record photographs but the target has not got', () => {
     expect(await mediaPhotoCount()).toBe(PATHS.size);
     expect(await photoCount()).toBe(RECORD.length - photos);
 
-    const rooms = await galleryRooms(db as never);
+    const rooms = await liveGallery();
     expect(rooms).toHaveLength(ROOMS.length - 1);
   });
 
@@ -594,7 +599,7 @@ describe('rollback', () => {
     expect(await photoCount()).toBe(6);
     expect(await mediaPhotoCount()).toBe(6);
 
-    const rooms = await galleryRooms(db as never);
+    const rooms = await liveGallery();
     expect(rooms).toHaveLength(2);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(6);
 

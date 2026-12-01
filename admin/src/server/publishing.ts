@@ -46,6 +46,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from '../../../db/schema';
+import { requestRebuild, type RebuildOutcome } from '../../../src/server/rebuild';
 import type { Actor } from './transitions';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -170,11 +171,13 @@ export type PublishResult =
  *
  * Reported alongside a successful mutation rather than folded into it. The
  * editorial decision succeeded or it did not; whether a CDN has caught up yet
- * is a different fact, and the UI says both.
+ * is a different fact, and the UI says both. `skipped` is the rebuild limiter
+ * holding a request back (`src/server/rebuild.ts`).
  */
-export type DeployOutcome =
-  | { triggered: true }
-  | { triggered: false; reason: 'not-configured' | 'refused' | 'unreachable'; detail?: string };
+export type DeployOutcome = RebuildOutcome;
+
+/** `urgent` is a takedown: it always reaches the hook. */
+export type Deploy = (options?: { urgent?: boolean }) => Promise<DeployOutcome>;
 
 export interface PublishInput {
   entityType: EntityType;
@@ -183,7 +186,7 @@ export interface PublishInput {
   actor: Actor;
   note?: string | null;
   /** Injected by the tests. Production uses the real hook. */
-  deploy?: () => Promise<DeployOutcome>;
+  deploy?: Deploy;
 }
 
 /** Which actions this actor could take on a record in this state. */
@@ -331,8 +334,11 @@ export async function transitionContent(
    * worse failure by a wide margin, and for a takedown it would be dangerous:
    * "we could not reach Vercel so we put it back up" is not acceptable
    * behaviour for a correction path.
+   *
+   * A published record leaving `published` is a takedown, so its rebuild is
+   * urgent: it is never held back by the limiter. Everything else is not.
    */
-  const deployOutcome = await deploy();
+  const deployOutcome = await deploy({ urgent: from === 'published' && to !== 'published' });
 
   return { ok: true, entityType, entityId, from, to, auditId, deploy: deployOutcome };
 }
@@ -376,31 +382,14 @@ class ConcurrentTransition extends Error {
 /**
  * Ask Vercel for a fresh production build.
  *
- * The same hook the nightly cron calls — one deploy path, not two. Every
- * failure is reported rather than thrown: the caller has already committed an
- * editorial decision and must not be handed an exception for something that
- * did not affect it.
+ * Through `requestRebuild()` in `src/server/rebuild.ts`: the one deploy path
+ * the nightly cron, the member site and the syncs use as well, and the one
+ * place the hook's address is read. It limits how often the hook is called;
+ * `urgent` (a takedown) is never held back. Every failure is reported rather
+ * than thrown: the caller has already committed an editorial decision and
+ * must not be handed an exception for something that did not affect it.
  */
-export async function triggerDeploy(): Promise<DeployOutcome> {
-  const hook = process.env.VERCEL_DEPLOY_HOOK_URL;
-  if (!hook) {
-    return { triggered: false, reason: 'not-configured' };
-  }
-
-  try {
-    const response = await fetch(hook, { method: 'POST' });
-    if (!response.ok) {
-      return { triggered: false, reason: 'refused', detail: `HTTP ${response.status}` };
-    }
-    return { triggered: true };
-  } catch (error) {
-    return {
-      triggered: false,
-      reason: 'unreachable',
-      detail: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
+export const triggerDeploy: Deploy = (options = {}) => requestRebuild(options);
 
 /** A sentence for the editor, saying what the deploy did or did not do. */
 export function deployMessage(outcome: DeployOutcome): string {
@@ -412,7 +401,23 @@ export function deployMessage(outcome: DeployOutcome): string {
       return `Saved. The deploy hook refused (${outcome.detail ?? 'no detail'}), so the site updates on the nightly rebuild.`;
     case 'unreachable':
       return 'Saved. The deploy hook could not be reached, so the site updates on the nightly rebuild.';
+    case 'skipped':
+      // The limiter held this one back. It rides the next rebuild of any kind.
+      return 'Saved. No new rebuild was started, so the site updates on the next rebuild, at the latest the nightly one.';
   }
+}
+
+/**
+ * The same, for a save that has no sentence of its own: every answer starts
+ * "Saved.", and the query string that carries it back to the page.
+ */
+export function savedMessage(outcome: DeployOutcome): string {
+  return outcome.triggered ? `Saved. ${deployMessage(outcome)}` : deployMessage(outcome);
+}
+
+/** Where a save redirects: `?saved=1`, or what the rebuild limiter did when it was asked. */
+export function savedQuery(result: { deploy?: DeployOutcome }): string {
+  return result.deploy ? `?rebuild=${encodeURIComponent(savedMessage(result.deploy))}` : '?saved=1';
 }
 
 // =========================================================================

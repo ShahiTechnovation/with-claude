@@ -41,6 +41,8 @@ const [status, unattributed, organisers, ambassadors] = await Promise.all([
 
 const error = Astro.url.searchParams.get('error');
 const saved = Astro.url.searchParams.get('saved');
+// What the rebuild limiter did with the correction just saved (`savedMessage()`).
+const rebuild = Astro.url.searchParams.get('rebuild');
 
 const ago = (date: Date | null) => {
   if (!date) return 'never';
@@ -71,13 +73,8 @@ const FRESHNESS: Record<string, string> = {
   </div>
 
   {error && <p class="notice notice-error">{error}</p>}
-  {
-    saved && (
-      <p class="notice notice-ok">
-        Saved. Rebuild the public site to see it on the prerendered pages.
-      </p>
-    )
-  }
+  {saved && <p class="notice notice-ok">Saved.</p>}
+  {rebuild && <p class="notice notice-info">{rebuild}</p>}
 
   <section class="panel">
     <h2>Sources</h2>

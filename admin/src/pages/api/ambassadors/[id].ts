@@ -10,6 +10,7 @@
  */
 import type { APIRoute } from 'astro';
 import { assertSameOrigin } from '@/server/session';
+import { savedQuery } from '@/server/publishing';
 import {
   linkMember,
   requestLeaderboardRebuild,
@@ -46,13 +47,13 @@ export const POST: APIRoute = async ({ request, params, locals }) => {
 
   if (intent === 'update') {
     const result = await updateAmbassador(id, form, actor);
-    return back(result.ok ? '?saved=1' : `?error=${encodeURIComponent(result.error)}`);
+    return back(result.ok ? savedQuery(result) : `?error=${encodeURIComponent(result.error)}`);
   }
 
   if (intent === 'link-member') {
     const raw = String(form.get('username') ?? '').trim();
     const result = await linkMember(id, raw.length > 0 ? raw : null, actor);
-    return back(result.ok ? '?saved=1' : `?error=${encodeURIComponent(result.error)}`);
+    return back(result.ok ? savedQuery(result) : `?error=${encodeURIComponent(result.error)}`);
   }
 
   if (intent === 'publish' || intent === 'disable') {
@@ -61,7 +62,7 @@ export const POST: APIRoute = async ({ request, params, locals }) => {
       intent === 'publish' ? 'published' : 'archived',
       actor,
     );
-    return back(result.ok ? '?saved=1' : `?error=${encodeURIComponent(result.error)}`);
+    return back(result.ok ? savedQuery(result) : `?error=${encodeURIComponent(result.error)}`);
   }
 
   if (intent === 'rebuild') {

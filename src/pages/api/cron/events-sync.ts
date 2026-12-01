@@ -16,13 +16,14 @@
  * `REFRESH-INTERVAL:PT12H` — twelve hours — so polling it hourly would be
  * twenty-three redundant requests a day against somebody else's server.
  *
- * ── THE ORDER MATTERS ────────────────────────────────────────────────────
+ * ── THE ORDER NO LONGER MATTERS ──────────────────────────────────────────
  *
- * This runs at 21:45 UTC and `/api/cron/rebuild` runs at 22:30 UTC, 45 minutes
- * later. That is deliberate: writing an event into Neon does not put a page on
- * the CDN, because the public event pages are prerendered. The sync makes the
- * data true and the rebuild makes it visible, so the sync has to go first or
- * every new event waits an extra day.
+ * This is scheduled for 21:45 UTC and `/api/cron/rebuild` for 22:30 UTC, but
+ * Hobby crons fire anywhere inside an hour, so the sync cannot count on
+ * running first. Writing an event into Neon does not put a page on the CDN,
+ * because the public event pages are prerendered: the sync makes the data
+ * true and a rebuild makes it visible. So a run that changed a public event
+ * asks for a rebuild itself (`syncSource()` in `src/server/events/sync.ts`).
  *
  * ── WHAT THIS IS NOT ─────────────────────────────────────────────────────
  *

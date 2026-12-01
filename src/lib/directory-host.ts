@@ -1,22 +1,24 @@
 /**
- * projects.withclaude.in — the Project Directory on its own host.
+ * projects.withclaude.in — the Project Directory's old address.
  *
- * The subdomain is the SAME deployment as www.withclaude.in; nothing is
- * duplicated. On that host:
+ * The directory lives at www.withclaude.in/projects/. The subdomain is the
+ * same deployment and only redirects there:
  *
- *   /                      the Project Directory (rendered as /projects/,
- *                          query string kept, so filters and pages work)
- *   /projects/…            served as-is (rows link here; the directory's own
- *                          form and script use these URLs)
- *   assets and the APIs a  served as-is (/_astro/, /_image, /_server-islands/,
- *   project page uses      /api/reports/, /_vercel/ analytics, favicons,
- *                          robots.txt) — the same list as vercel.json's rule
- *   anything else          a temporary redirect to the same path on www —
- *                          events, builders, sign-in and the account area
- *                          live on the main site, where auth is configured
+ *   /                 → https://www.withclaude.in/projects/ (query string kept,
+ *                       so a filtered link still lands on its filter)
+ *   anything else     → the same path on www
  *
- * Canonical URLs are always www (`Base.astro` builds them from `site.url`),
- * so the subdomain never competes with the main site in search results.
+ * It used to serve the directory at its own root. That needed a page whose
+ * content depended on the host, and the public pages are built ahead of time
+ * now: a file on the CDN is the same for every host, and `/` there would have
+ * been the homepage. `vercel.json` carries the two redirects at the edge;
+ * `routeDirectoryHost()` gives the on-demand routes the same answer, so the
+ * two cannot disagree (`tests/directory-release-fixes.test.ts`).
+ *
+ * Canonical URLs are always www (`Base.astro` builds them from `site.url`).
+ * `homeHref()` and `signInHref()` answer for a page that is never served on
+ * the subdomain any more, so they return the www-relative address everywhere
+ * a page is actually rendered.
  */
 
 export const DIRECTORY_HOST = 'projects.withclaude.in';
@@ -25,8 +27,8 @@ export const MAIN_ORIGIN = 'https://www.withclaude.in';
 export const isDirectoryHost = (hostname: string) => hostname.toLowerCase() === DIRECTORY_HOST;
 
 /**
- * Where "home" (the logo, the first breadcrumb, a 404's way out) points. On
- * the directory host `/` IS the directory, so home is the main site there.
+ * Where "home" (the logo, the first breadcrumb, a 404's way out) points: the
+ * main site's homepage, by its full address from the directory host.
  */
 export const homeHref = (hostname: string) => (isDirectoryHost(hostname) ? `${MAIN_ORIGIN}/` : '/');
 
@@ -39,11 +41,7 @@ export const homeHref = (hostname: string) => (isDirectoryHost(hostname) ? `${MA
 export const signInHref = (hostname: string) =>
   isDirectoryHost(hostname) ? `${MAIN_ORIGIN}/me/` : '/me/';
 
-const SERVED_HERE =
-  /^\/(projects\/|_astro\/|_image\/?|_server-islands\/|api\/reports\/|favicon[^/]*$|apple-touch-icon[^/]*$|robots\.txt$|site\.webmanifest$|fonts\/|_vercel\/)/;
-
-export type DirectoryHostRoute =
-  { kind: 'pass' } | { kind: 'rewrite'; to: string } | { kind: 'redirect'; to: string };
+export type DirectoryHostRoute = { kind: 'pass' } | { kind: 'redirect'; to: string };
 
 /** What the directory host does with one request. Pure, so it is tested directly. */
 export function routeDirectoryHost(
@@ -52,7 +50,8 @@ export function routeDirectoryHost(
   search: string,
 ): DirectoryHostRoute {
   if (!isDirectoryHost(hostname)) return { kind: 'pass' };
-  if (pathname === '/' || pathname === '') return { kind: 'rewrite', to: `/projects/${search}` };
-  if (SERVED_HERE.test(pathname)) return { kind: 'pass' };
+  if (pathname === '/' || pathname === '') {
+    return { kind: 'redirect', to: `${MAIN_ORIGIN}/projects/${search}` };
+  }
   return { kind: 'redirect', to: `${MAIN_ORIGIN}${pathname}${search}` };
 }
