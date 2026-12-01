@@ -3,14 +3,17 @@
  *
  * ── WHY A QUEUE IN NEON ──────────────────────────────────────────────────
  *
- * A Vercel function is frozen or killed once its response is sent, and is
- * capped at 40 s here (15 s when this was written; the header of
- * `src/server/rebuild.ts` has what 40 covers, and the budgets in `runtime.ts`
- * were not changed). So a webhook is never "processed in the background":
- * its row ids are written to `integration_jobs` BEFORE the response, and the
- * same request then works through as many jobs as fit its time budget. What
- * does not fit stays pending for the next webhook, the reconciliation cron,
- * or a moderator's "Process now" in the admin. No new queue vendor.
+ * A Vercel function is capped at 40 s here (15 s when this was written; the
+ * header of `src/server/rebuild.ts` has what 40 covers, and the budgets in
+ * `runtime.ts` were not changed), and work handed to Vercel's `waitUntil`
+ * after the response is cut off at the same cap. So a webhook's row ids are
+ * written to `integration_jobs` BEFORE the response. The webhook route
+ * (`src/pages/api/integrations/baserow/webhook.ts`) then answers and works
+ * through as many jobs as fit its time budget after the answer, through
+ * `waitUntil`; without a request context it works them before answering.
+ * What does not fit stays pending for the next webhook, the reconciliation
+ * cron, or a moderator's "Process queue now" in the admin. No new queue
+ * vendor.
  *
  * ── WHY RE-READ THE ROW ──────────────────────────────────────────────────
  *
