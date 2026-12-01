@@ -72,7 +72,9 @@ export default defineConfig({
   // (tests/sentence-spacing.test.ts).
   compressHTML: true,
   adapter: vercel({
-    maxDuration: 20,
+    // 40 seconds: the header of ../src/server/rebuild.ts has what that covers, and
+    // tests/rebuild.test.ts checks it.
+    maxDuration: 40,
 
     /**
      * The workspace's own self-link.

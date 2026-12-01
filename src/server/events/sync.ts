@@ -382,7 +382,7 @@ export async function syncSource(
    *
    * It used to be one loop doing one round trip per event. Against the live
    * feed that is 317 sequential round trips to Neon, which measured at 35
-   * SECONDS — and `astro.config.mjs` caps every function at
+   * SECONDS — and `astro.config.mjs` then capped every function at
    * `maxDuration: 15`. So the correct-looking version was one that could never
    * finish in production: it would be killed part-way through, leaving the
    * feed half-ingested and `event_sources.last_synced_at` never written.

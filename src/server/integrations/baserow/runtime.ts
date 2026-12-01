@@ -13,7 +13,10 @@ import { createBaserowClient } from './client';
 import { baserowSettings, type BaserowSettings } from './config';
 import { endRun, pruneJobs, reconcile, runQueue, startRun, type RunCounts } from './sync';
 
-/** Vercel functions here are capped at 15 s; leave room for the response. */
+/**
+ * Vercel functions here are capped at 40 s; the header of `src/server/rebuild.ts` has what that
+ * covers. These budgets were set when the cap was 15 s and were not changed.
+ */
 export const WEBHOOK_BUDGET_MS = 8_000;
 export const CRON_BUDGET_MS = 12_000;
 

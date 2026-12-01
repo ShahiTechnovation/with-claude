@@ -41,7 +41,9 @@ export default defineConfig({
    * the exact list of opt-outs.
    */
   output: 'static',
-  adapter: vercel({ maxDuration: 15 }),
+  // 40 seconds: the header of src/server/rebuild.ts has what that covers, and
+  // tests/rebuild.test.ts checks it.
+  adapter: vercel({ maxDuration: 40 }),
 
   /**
    * WHICH FORWARDED HOSTS ASTRO MAY BELIEVE.

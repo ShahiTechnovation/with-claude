@@ -4,7 +4,9 @@
  * ── WHY A QUEUE IN NEON ──────────────────────────────────────────────────
  *
  * A Vercel function is frozen or killed once its response is sent, and is
- * capped at 15 s here. So a webhook is never "processed in the background":
+ * capped at 40 s here (15 s when this was written; the header of
+ * `src/server/rebuild.ts` has what 40 covers, and the budgets in `runtime.ts`
+ * were not changed). So a webhook is never "processed in the background":
  * its row ids are written to `integration_jobs` BEFORE the response, and the
  * same request then works through as many jobs as fit its time budget. What
  * does not fit stays pending for the next webhook, the reconciliation cron,
