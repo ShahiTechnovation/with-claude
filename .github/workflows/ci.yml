@@ -25,6 +25,7 @@ jobs:
       # Type-checks (`astro check`) and builds from the TypeScript record, so no
       # database or secret is needed. The security tests inspect this build.
       - run: npm run build
+      - run: npm run build:admin
 
       # Two workers: the database tests each start a PGlite instance, and more
       # of them at once run the runner out of memory.

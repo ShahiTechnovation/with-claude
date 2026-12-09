@@ -227,9 +227,10 @@ Database tests run against PGlite in-process, so they need no server, credential
 `CI` (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`:
 
 1. `npm ci`
-2. `npm run build`, which type-checks first. It builds from the TypeScript record, so it needs no
-   database and no secrets.
-3. `npx vitest run --maxWorkers=2`
+2. `npm run build`, which type-checks the public app first. It builds from the TypeScript record, so
+   it needs no database and no secrets.
+3. `npm run build:admin`, which type-checks and builds the separate admin app.
+4. `npx vitest run --maxWorkers=2`
 
 `main` should require the `CI / check` status.
 
