@@ -237,7 +237,26 @@ const framing: Record<string, string> = {
 };
 const photoStyle = ({ width, height }: ImageMetadata, src: string) =>
   height > width ? `object-position: ${framing[src] ?? '50% 30%'}` : undefined;
+const organiserRecaps: Record<string, { href: string; title: string; sub: string }> = {
+  'claude-build-day-22-november': {
+    href: 'https://www.linkedin.com/posts/aniketsahu115_claudecommunitybhopal-activity-7531423048319627264-EvX_',
+    title: 'Inside the Fable 5.2 Build Day',
+    sub: 'Aniket Sahu’s recap on LinkedIn · 25 November 2026',
+  },
+  'claude-for-working-professionals-26-november': {
+    href: 'https://www.linkedin.com/posts/aniketsahu115_watching-someone-else-use-claude-at-work-activity-7532017602802425856-99sE',
+    title: 'How Bhopal’s working professionals use Claude',
+    sub: 'Aniket Sahu’s recap on LinkedIn · 27 November 2026',
+  },
+  'claude-code-workshop-for-government-officials-29-november': {
+    href: 'https://www.linkedin.com/feed/update/urn:li:activity:7533258344631894017/',
+    title: 'Claude Code for public-sector work',
+    sub: 'The Origin Guild’s recap on LinkedIn · 30 November 2026',
+  },
+};
+const organiserRecap = organiserRecaps[event.slug];
 const written = [
+  ...(organiserRecap ? [organiserRecap] : []),
   ...recaps.map((story) => ({
     href: `/stories/${story.slug}/`,
     title: story.title,
