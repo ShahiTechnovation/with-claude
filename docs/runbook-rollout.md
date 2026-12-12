@@ -1,5 +1,10 @@
 # Rollout and rollback runbook
 
+> The record of the 0014–0016 rollout. For any production database change now,
+> follow [`runbook-database-changes.md`](runbook-database-changes.md). Do not
+> point a preview's `DATABASE_URL` at a branch as step 1 below says: on
+> `with-claude` that entry is shared with Production.
+
 Nothing in this branch has been deployed or migrated against the shared Neon
 database. Every production step below needs an explicit go-ahead from the
 project owner.
@@ -209,7 +214,7 @@ restoring a database backup.
 | Favicon enrichment for the directory (`npm run import -- enrich-logos`) — deferred until there is a media store                                                                           | `BLOB_READ_WRITE_TOKEN` |
 | Permission to publish individual builder names (none are published today)                                                                                                                 | Organisers / teams      |
 | Privy dashboard: allowed origins for preview/production; whether server cookies are on                                                                                                    | Privy dashboard access  |
-| `BLOB_READ_WRITE_TOKEN` in production (uploads answer 503 without it)                                                                                                                     | Vercel env access       |
+| ~~`BLOB_READ_WRITE_TOKEN` in production (uploads answer 503 without it)~~ — set in Production since 2026-10-02 (checked by name in Vercel, 2026-12-12)                                    | —                       |
 | Baserow plan choice, a read-only database token for the sync, webhook secret                                                                                                              | Baserow account         |
 | Consent basis for public names in the two event spreadsheets (received; names withheld until then)                                                                                        | Organisers              |
 | Decision on admin-published-but-draft curated projects (query above)                                                                                                                      | Editor                  |

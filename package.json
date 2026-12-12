@@ -24,6 +24,7 @@
     "build:admin": "npm --prefix admin run build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx db/migrate.ts",
+    "db:status": "tsx db/status.ts",
     "db:import": "tsx db/import/run.ts",
     "backfill:photos": "tsx scripts/backfill/cli.ts",
     "db:create-user": "tsx db/create-user.ts",

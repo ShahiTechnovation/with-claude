@@ -101,7 +101,7 @@ public/              static files served as-is
 
 ### Prerequisites
 
-- Node.js 22.23.4 or later. CI runs Node 24.
+- Node.js 24. Vercel runs 24.x on both projects, and CI runs Node 24.
 - npm. The repo is an npm workspace, with `admin/` as its second package.
 - Optional: a local PostgreSQL, if you're working on the database or the admin.
 
@@ -158,20 +158,21 @@ links are built from it, and every state-changing request is checked against it.
 All variables are documented in `.env.example` and `admin/.env.example`. The main groups for the
 public site:
 
-| Variable                                                  | Purpose                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `DATABASE_URL`                                            | Neon or local PostgreSQL. Needed by the member area, API and CLIs  |
-| `DATABASE_URL_READONLY`                                   | A SELECT-only role for the build snapshot (`db/readonly-role.sql`) |
-| `DATA_SOURCE`                                             | `ts` (default, the rollback path) or `db` (what production runs)   |
-| `SUBMISSION_IP_SALT`                                      | Salt for hashing submitter IPs. Rotating it resets rate limits     |
-| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`        | The submission acknowledgement email                               |
-| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, `PRIVY_APP_SECRET` | Member sign-in                                                     |
-| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS`    | Optional Privy settings                                            |
-| `BLOB_READ_WRITE_TOKEN`                                   | Vercel Blob, for member uploads. Injected by Vercel                |
-| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                        | Optional overrides for the event feed                              |
-| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                     | Only for a calendar this account administers                       |
-| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                   | Scheduled jobs, and rebuilds when content changes                  |
-| `BASEROW_*`                                               | Content operations. See `docs/baserow/setup.md`                    |
+| Variable                                               | Purpose                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `DATABASE_URL`                                         | Neon or local PostgreSQL. Needed by the member area, API and CLIs   |
+| `DATABASE_URL_READONLY`                                | A SELECT-only role for the build snapshot (`db/readonly-role.sql`)  |
+| `DATA_SOURCE`                                          | `ts` (default, the rollback path) or `db` (what production runs)    |
+| `SUBMISSION_IP_SALT`                                   | Salt for hashing submitter IPs. Rotating it resets rate limits      |
+| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`     | The submission acknowledgement email                                |
+| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`                  | Member sign-in                                                      |
+| `PRIVY_APP_SECRET`                                     | Optional. No code reads it today                                    |
+| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS` | Optional Privy settings                                             |
+| `BLOB_READ_WRITE_TOKEN`                                | Vercel Blob, for member uploads. Set by hand, not by the store link |
+| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                     | Optional overrides for the event feed                               |
+| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                  | Only for a calendar this account administers                        |
+| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                | Scheduled jobs, and rebuilds when content changes                   |
+| `BASEROW_*`                                            | Content operations. See `docs/baserow/setup.md`                     |
 
 Never prefix a secret with `PUBLIC_`. Astro inlines `PUBLIC_*` variables into the browser bundle.
 The only `PUBLIC_` variables are non-secret settings: the two `PUBLIC_PRIVY_*` values here, and the
@@ -191,6 +192,7 @@ that prefix, and `tests/security.test.ts` searches the built bundle for connecti
 | `npm run build:admin`             | Build the admin                                                   |
 | `npm run db:generate`             | Generate SQL in `db/migrations/` after a change to `db/schema.ts` |
 | `npm run db:migrate`              | Apply migrations to `DATABASE_URL`                                |
+| `npm run db:status`               | List applied, pending and unknown migrations. Read-only           |
 | `npm run db:import`               | Copy `src/data` into the database. Local and staging only         |
 | `npm run db:create-user`          | Create, update or deactivate an admin or editor account           |
 | `npm run db:studio`               | Browse the database with Drizzle Studio                           |
@@ -232,7 +234,8 @@ Database tests run against PGlite in-process, so they need no server, credential
 3. `npm run build:admin`, which type-checks and builds the separate admin app.
 4. `npx vitest run --maxWorkers=2`
 
-`main` should require the `CI / check` status.
+Making `main` require the `CI / check` status is planned. `main` has no branch protection yet, so a
+failing check does not block a merge.
 
 `Preview smoke` (`.github/workflows/preview-smoke.yml`) runs when Vercel reports a deployment of the
 `with-claude` project through `repository_dispatch` (`vercel.deployment.success` and
@@ -321,7 +324,14 @@ so a sync that changes a public record asks for its own rebuild instead of relyi
 ### Database changes
 
 Migrations are committed SQL in `db/migrations/`, and they're the only way the production schema
-changes. A maintainer applies them with `npm run db:migrate`.
+changes. A maintainer applies them with `npm run db:migrate`. `npm run db:status` shows which
+migrations a database has applied, which are pending and which it has that the checkout doesn't. It
+only reads, and prints the host but never the connection string.
+
+Every production database change, schema or data, follows
+[`docs/runbook-database-changes.md`](docs/runbook-database-changes.md): claim a migration number,
+guard the SQL, rehearse, check with `db:status`, apply, check again, then ship the code that
+depends on it.
 
 **Apply a migration before deploying code that reads its columns.** A whole-row Drizzle select
 names every column in `db/schema.ts`, so new code fails on a database that doesn't have the column
@@ -333,15 +343,24 @@ new column.
 Every secret here is server-side. `PUBLIC_SITE_URL` is the only `PUBLIC_` setting, and it isn't a
 secret:
 
-| Variable             | Notes                                                                |
-| -------------------- | -------------------------------------------------------------------- |
-| `DATABASE_URL`       | The same database as the public site. One schema, one database       |
-| `BETTER_AUTH_SECRET` | 32 random bytes. Rotating it signs everybody out                     |
-| `BETTER_AUTH_URL`    | `https://admin.withclaude.in`, no trailing slash. Must match exactly |
-| `RESEND_API_KEY`     | Required in production, where sign-in fails without it               |
-| `RESEND_FROM`        | An address on a domain verified in Resend                            |
-| `RESEND_REPLY_TO`    | Optional                                                             |
-| `PUBLIC_SITE_URL`    | Optional. The public site's origin; defaults to the production URL   |
+| Variable                 | Notes                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`           | The same database as the public site. One schema, one database               |
+| `BETTER_AUTH_SECRET`     | 32 random bytes. Rotating it signs everybody out                             |
+| `BETTER_AUTH_URL`        | `https://admin.withclaude.in`, no trailing slash. Must match exactly         |
+| `RESEND_API_KEY`         | Required in production, where sign-in fails without it                       |
+| `RESEND_FROM`            | An address on a domain verified in Resend                                    |
+| `RESEND_REPLY_TO`        | Optional                                                                     |
+| `PUBLIC_SITE_URL`        | Optional. The public site's origin; defaults to the production URL           |
+| `VERCEL_DEPLOY_HOOK_URL` | The public site's deploy hook. Publishing and takedowns ask for rebuilds     |
+| `BASEROW_SYNC_ENABLED`   | Same as the public site. The Content sync page and its actions read it       |
+| `BASEROW_API_URL`        | Same as the public site                                                      |
+| `BASEROW_READ_TOKEN`     | Same as the public site. Set it here before the sync is turned on            |
+| `BASEROW_WEBHOOK_SECRET` | Same as the public site. Without it, an enabled sync counts as misconfigured |
+| `BASEROW_CONFIG`         | Same as the public site                                                      |
+
+`BASEROW_IMPORT_TOKEN` belongs to the importer on a maintainer's machine. Never set it on either
+Vercel project.
 
 Create the first account from a machine with the production `DATABASE_URL`:
 
