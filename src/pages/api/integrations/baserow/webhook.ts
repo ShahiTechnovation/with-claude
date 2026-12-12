@@ -21,6 +21,7 @@
  */
 import type { APIRoute } from 'astro';
 import { pooledDb } from '../../../../../db/pool';
+import { startDeadline } from '@/server/deadline';
 import { json } from '@/server/http/guard';
 import { baserowSettings } from '@/server/integrations/baserow/config';
 import { runSync, WEBHOOK_BUDGET_MS } from '@/server/integrations/baserow/runtime';
@@ -50,6 +51,8 @@ function requestContext(): RequestContext | undefined {
 }
 
 export const POST: APIRoute = async ({ request }) => {
+  // Started now, not after the answer: the work handed to `waitUntil` is stopped at the same cap.
+  const deadline = startDeadline();
   const settings = baserowSettings();
   if (!settings.enabled) return json({ ok: true, ignored: 'sync disabled' }, 200);
   if (settings.problem || !settings.config) return json({ error: 'Not configured.' }, 503);
@@ -78,7 +81,7 @@ export const POST: APIRoute = async ({ request }) => {
   // Durable first. If anything after this fails, the jobs are still there.
   const accepted = await enqueue(pooledDb(), settings.config, parsed.jobs);
   const received = parsed.jobs.length;
-  const sync = runSync('webhook', { reconcileFirst: false, budgetMs: WEBHOOK_BUDGET_MS });
+  const sync = runSync('webhook', { reconcileFirst: false, budgetMs: WEBHOOK_BUDGET_MS, deadline });
 
   const context = requestContext();
   if (typeof context?.waitUntil === 'function') {

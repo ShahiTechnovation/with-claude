@@ -45,6 +45,7 @@ vi.mock('../src/server/integrations/baserow/runtime', async (original) => ({
 }));
 
 import { POST } from '../src/pages/api/integrations/baserow/webhook';
+import { RUN_BUDGET_MS } from '../src/server/deadline';
 import { WEBHOOK_BUDGET_MS } from '../src/server/integrations/baserow/runtime';
 
 const CONTEXT = Symbol.for('@vercel/request-context');
@@ -113,7 +114,9 @@ describe('with a request context that has waitUntil', () => {
     const handed = withRequestContext();
     const sync = heldSync();
 
+    const before = Date.now();
     const response = await call();
+    const after = Date.now();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
@@ -126,7 +129,13 @@ describe('with a request context that has waitUntil', () => {
     expect(mocks.runSync).toHaveBeenCalledWith('webhook', {
       reconcileFirst: false,
       budgetMs: WEBHOOK_BUDGET_MS,
+      deadline: expect.objectContaining({ at: expect.any(Number) }),
     });
+    // The run's clock started with the request, not after the answer: `waitUntil` work is
+    // stopped at the same 40-second cap.
+    const { at } = mocks.runSync.mock.calls[0][1].deadline;
+    expect(at).toBeGreaterThanOrEqual(before + RUN_BUDGET_MS);
+    expect(at).toBeLessThanOrEqual(after + RUN_BUDGET_MS);
     expect(handed).toHaveLength(1);
 
     // The promise handed over settles only when the sync has.

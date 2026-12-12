@@ -33,6 +33,7 @@
  */
 import type { APIRoute } from 'astro';
 import { pooledDb } from '../../../../db/pool';
+import { startDeadline } from '@/server/deadline';
 import { configuredEventSources, ingestionMode } from '@/server/events/registry';
 import { syncAll } from '@/server/events/sync';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
@@ -67,6 +68,8 @@ function authorised(request: Request): { ok: true } | { ok: false; response: Res
 }
 
 async function run(request: Request): Promise<Response> {
+  // Every wait in this run comes out of one 35-second clock (`src/server/deadline.ts`).
+  const deadline = startDeadline();
   const auth = authorised(request);
   if (!auth.ok) return auth.response;
 
@@ -74,7 +77,7 @@ async function run(request: Request): Promise<Response> {
   const mode = ingestionMode();
 
   const started = Date.now();
-  const results = await syncAll(sources, pooledDb());
+  const results = await syncAll(sources, pooledDb(), deadline);
   const elapsedMs = Date.now() - started;
 
   const failed = results.filter((result) => !result.ok);

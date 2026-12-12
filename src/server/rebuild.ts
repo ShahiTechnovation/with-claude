@@ -30,7 +30,9 @@
  *                 account saving twenty times would spend everybody's day,
  *                 and every other member's publish or archive would wait
  *                 for the nightly build. Staff and sync calls name no
- *                 member and have no share.
+ *                 member and have no share;
+ *               · it is part of a cron or webhook run with less than 22
+ *                 seconds left (see "THE RUN'S DEADLINE" below).
  *
  * The same cancelling, when it happens, means a burst of calls ends in one
  * build. Nothing drains a skipped request: it rides the next rebuild of any
@@ -57,17 +59,30 @@
  * the hook does, and a hook that never answers holds them for the 20 seconds
  * and no longer.
  *
- * Both apps' `maxDuration` is 40 seconds. That covers the Baserow queue's
- * budget (12 s, `CRON_BUDGET_MS`) plus the hook (20 s), and
- * `tests/rebuild.test.ts` fails if either config drops under those two plus
- * 5. Outside that sum: the event sync's feed fetch (up to 20 s,
- * `FETCH_TIMEOUT_MS` in `src/server/events/luma.ts`), a Baserow reconcile,
- * which runs before the budget applies, and a slow Baserow request inside
- * the queue, because the budget is checked only between jobs and one request
- * may make 5 attempts of 8 s (`src/server/integrations/baserow/client.ts`).
- * Any of them plus a slow hook can still reach the cap. A function stopped
- * while it awaits the hook has already saved its writes, and keeps its
- * claim. None of them is bounded yet.
+ * ── THE RUN'S DEADLINE ───────────────────────────────────────────────────
+ *
+ * Both apps' `maxDuration` is 40 seconds. A cron or webhook run (the event
+ * sync, the Baserow webhook and reconcile, the nightly cron) passes its
+ * `Deadline` (`src/server/deadline.ts`), started as its handler began, with
+ * 35 seconds to spend. The feed fetch and the Baserow requests before this
+ * call have already taken theirs out of it. Then:
+ *
+ *   normal    with less than the claim and the hook's full 20 seconds left
+ *             (`NORMAL_CALL_NEEDS_MS`), skipped as `deadline` before the
+ *             claim: no state is written, so nothing is held back for the
+ *             next request. The run's writes are saved, and like any skip it
+ *             rides the next rebuild, at the latest the nightly one. The two
+ *             nightly syncs run at 21:15 and 21:45 UTC and the nightly cron
+ *             at 22:30, and Hobby fires each inside its own hour, so theirs
+ *             is the same night's build. One that goes ahead waits for the
+ *             hook as long as the run has left, 20 seconds at most.
+ *   nightly   always calls. Its wait is cut to what is left of the run,
+ *             and never below `MIN_HOOK_MS`, enough to send the request
+ *             that starts the build.
+ *   urgent    takes no deadline: a takedown always gets the hook's full 20
+ *             seconds. No cron or webhook asks for one.
+ *
+ * A call with no deadline (the member site, the admin) is unchanged.
  *
  * The hook's address is a secret (anyone holding it can start builds). It is
  * read here and nowhere else, and it is taken out of every message this file
@@ -89,6 +104,7 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { pooledDb } from '../../db/pool';
 import * as schema from '../../db/schema';
 import { istDay } from '../lib/datetime';
+import type { Deadline } from './deadline';
 import type { WebsiteUpdate } from '../lib/website-update';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -105,6 +121,10 @@ export const DAILY_CAP = 20;
 export const MEMBER_DAILY_CAP = 5;
 /** How long the hook is given to answer: twice the 10 seconds it took on 1 Dec 2026. */
 export const HOOK_TIMEOUT_MS = 20_000;
+/** What a normal request in a cron or webhook run needs left of it: the claim, then the hook's full 20 seconds. */
+export const NORMAL_CALL_NEEDS_MS = HOOK_TIMEOUT_MS + 2_000;
+/** The least a nightly call is given when its run is nearly out of time. */
+export const MIN_HOOK_MS = 3_000;
 
 /** `at` and `urgentAt` are ISO instants; `day` is the IST day `count` and `members` belong to. */
 export interface RebuildState {
@@ -119,7 +139,7 @@ export interface RebuildState {
 }
 
 export type RebuildSkip =
-  'recent' | 'urgent-in-flight' | 'daily-cap' | 'member-cap' | 'state-unavailable';
+  'recent' | 'urgent-in-flight' | 'daily-cap' | 'member-cap' | 'state-unavailable' | 'deadline';
 
 export type RebuildOutcome =
   | { triggered: true }
@@ -145,6 +165,8 @@ export interface RebuildDeps {
   fetch?: typeof fetch;
   now?: () => Date;
   env?: Record<string, string | undefined>;
+  /** The cron or webhook run this call is part of. See "THE RUN'S DEADLINE" above. */
+  deadline?: Deadline;
 }
 
 type Kind = 'urgent' | 'nightly' | 'normal';
@@ -301,6 +323,11 @@ export async function requestRebuild(
     hook = (deps.env ?? process.env).VERCEL_DEPLOY_HOOK_URL;
     // Before the state and the network: with no hook there is nothing to cap.
     if (!hook) return { triggered: false, reason: 'not-configured' };
+    const deadline = kind === 'urgent' ? undefined : deps.deadline;
+    if (kind === 'normal' && deadline && deadline.remaining() < NORMAL_CALL_NEEDS_MS) {
+      console.log(`[rebuild] ${kind}: skipped (deadline)`);
+      return { triggered: false, reason: 'skipped', detail: 'deadline' };
+    }
 
     const now = (deps.now ?? (() => new Date()))();
     let db: AnyDatabase | undefined;
@@ -323,7 +350,11 @@ export async function requestRebuild(
     try {
       const response = await (deps.fetch ?? fetch)(hook, {
         method: 'POST',
-        signal: AbortSignal.timeout(HOOK_TIMEOUT_MS),
+        signal: AbortSignal.timeout(
+          deadline
+            ? Math.max(MIN_HOOK_MS, Math.min(HOOK_TIMEOUT_MS, deadline.remaining()))
+            : HOOK_TIMEOUT_MS,
+        ),
       });
       outcome = response.ok
         ? { triggered: true }

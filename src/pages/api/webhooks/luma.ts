@@ -28,9 +28,11 @@
 import type { APIRoute } from 'astro';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pooledDb } from '../../../../db/pool';
+import { startDeadline } from '@/server/deadline';
 import { ManualEventSource } from '@/server/events/registry';
 import { normalizeLumaApiEntry } from '@/server/events/luma';
 import { syncSource } from '@/server/events/sync';
+import { requestRebuild } from '@/server/rebuild';
 
 export const prerender = false;
 
@@ -63,6 +65,7 @@ export function signatureMatches(expected: string, provided: string): boolean {
 }
 
 export const POST: APIRoute = async ({ request }) => {
+  const deadline = startDeadline();
   const secret = process.env.LUMA_WEBHOOK_SECRET?.trim();
 
   // THE HONEST DEFAULT. See the file header.
@@ -121,7 +124,7 @@ export const POST: APIRoute = async ({ request }) => {
 
   // Idempotent by construction: the same delivery retried lands on the same
   // `(source_id, external_id)` and updates rather than duplicates. §43.
-  const summary = await syncSource(source, pooledDb());
+  const summary = await syncSource(source, pooledDb(), requestRebuild, deadline);
 
   const type = typeof payload.type === 'string' ? payload.type : 'unknown';
   console.log(`[webhooks/luma] ${JSON.stringify({ type, promoted: summary.promoted, review: summary.review })}`);

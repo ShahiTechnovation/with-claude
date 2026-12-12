@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BaserowError,
   createBaserowClient,
@@ -386,6 +386,115 @@ describe('retries', () => {
     expect(error.retryable).toBe(true);
     expect(calls).toHaveLength(3);
     expect(calls.every((c) => c.init.signal?.aborted)).toBe(true);
+  });
+});
+
+/**
+ * A run's deadline (`stopAt`). Five attempts of 8 seconds, with backoff and a Retry-After of up to
+ * 30, do not fit in a function stopped at 40, so a sync run hands its client the instant it must
+ * be done by. The clock is injected, and `sleep` moves it.
+ */
+describe('stopAt', () => {
+  const clocked = (stopIn: number, overrides: Partial<BaserowClientOptions> = {}) => {
+    const clock = { now: 1_000_000 };
+    const sleep = vi.fn(async (ms: number) => {
+      clock.now += ms;
+    });
+    return {
+      clock,
+      sleep,
+      options: { now: () => clock.now, sleep, stopAt: clock.now + stopIn, ...overrides },
+    };
+  };
+
+  it('makes no retry whose backoff would end past it: the last error stands', async () => {
+    const { fetch, calls } = fakeFetch(() => new Response('Service Unavailable', { status: 503 }));
+    const { options, sleep } = clocked(1_000);
+    const error = await caught(client(fetch, options).getRow(1, 1));
+
+    expect(error.kind).toBe('server');
+    expect(error.retryable).toBe(true);
+    // Sleeps of 125, 250 and 500 end at 875; the fourth, of 1000, would end past 1000.
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([125, 250, 500]);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('does not wait out a Retry-After that ends past it', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse({}, 429, { 'Retry-After': '30' }));
+    const { options, sleep } = clocked(10_000);
+    const error = await caught(client(fetch, options).getRow(1, 1));
+
+    expect(error.kind).toBe('rate-limited');
+    expect(sleep).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('sends nothing once it has passed', async () => {
+    const { fetch, calls } = fakeFetch(() => jsonResponse(row(1)));
+    const { options } = clocked(0);
+    const error = await caught(client(fetch, options).getRow(1, 1));
+
+    expect(error.kind).toBe('timeout');
+    expect(error.retryable).toBe(true);
+    expect(error.message).toBe(
+      "Baserow GET /api/database/rows/table/1/1/ was not sent: the run's time ran out.",
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  describe('on the clock', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** A server that never answers, and lets go when the request is aborted. */
+    const hung = () =>
+      fakeFetch(
+        (call) =>
+          new Promise<Response>((_resolve, reject) => {
+            call.init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          }),
+      );
+
+    it('cuts an attempt in flight at it, though the attempt had 8 seconds', async () => {
+      const { fetch, calls } = hung();
+      const result = caught(
+        client(fetch, { stopAt: Date.now() + 3_000, sleep: undefined }).getRow(1, 1),
+      );
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(calls[0].init.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const error = await result;
+
+      expect(error.kind).toBe('timeout');
+      expect(error.retryable).toBe(true);
+      expect(error.message).toBe(
+        "Baserow GET /api/database/rows/table/1/1/ timed out after 3000ms, when the run's time ran out.",
+      );
+      expect(calls).toHaveLength(1);
+    });
+
+    it('ends five attempts at a hung server by it, where they would take over 40 seconds', async () => {
+      const { fetch, calls } = hung();
+      const started = Date.now();
+      let settled: number | undefined;
+      const result = caught(
+        client(fetch, { stopAt: started + 20_000, sleep: undefined }).getRow(1, 1),
+      ).finally(() => (settled = Date.now()));
+      await vi.advanceTimersByTimeAsync(20_000);
+      const error = await result;
+
+      expect(settled! - started).toBe(20_000);
+      expect(error.kind).toBe('timeout');
+      // 0 to 8000, 8125 to 16125, then 16375 cut at 20000 instead of running to 24375.
+      expect(calls).toHaveLength(3);
+      expect(calls.every((c) => c.init.signal?.aborted)).toBe(true);
+    });
   });
 });
 

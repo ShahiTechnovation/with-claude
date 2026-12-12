@@ -31,7 +31,9 @@
  *     exception: after a timeout, a dropped connection or a 5xx the row may
  *     exist, and a blind retry would make a second one. So a POST is retried
  *     only on 429 (the server refused it); anything ambiguous goes back to the
- *     caller, which must look for the row by its stable key first.
+ *     caller, which must look for the row by its stable key first. Given a
+ *     `stopAt`, no attempt and no backoff runs past it: five attempts of 8 s
+ *     do not fit in a function stopped at 40.
  *
  *  5. CONCURRENCY IS BOUNDED PER CLIENT. Baserow Cloud documents a limit of 10
  *     concurrent API requests per account. We default to 4 and refuse to go
@@ -150,6 +152,15 @@ export interface BaserowClientOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Injected in tests so jitter is deterministic. Must return [0, 1). */
   random?: () => number;
+  /**
+   * When the caller's run must be done, in epoch ms (`src/server/deadline.ts`).
+   * No attempt starts and no backoff sleeps past it, and an attempt in flight
+   * is cut at it, so one request cannot outlast the run that made it. Unset,
+   * nothing is cut.
+   */
+  stopAt?: number;
+  /** Injected in tests, with `stopAt`. */
+  now?: () => number;
 }
 
 export const DEFAULT_BASE_URL = 'https://api.baserow.io';
@@ -438,6 +449,8 @@ export function createBaserowClient(options: BaserowClientOptions): BaserowClien
   const concurrency = clampInt(options.maxConcurrency, DEFAULT_CONCURRENCY, 1, MAX_CONCURRENCY);
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
+  const stopAt = options.stopAt ?? Infinity;
+  const now = options.now ?? (() => Date.now());
   const limit = createLimiter(concurrency);
 
   /**
@@ -477,18 +490,36 @@ export function createBaserowClient(options: BaserowClientOptions): BaserowClien
    *
    * The abort is raced as well as signalled, so a `fetch` that ignores its
    * signal still cannot hold a slot past `timeoutMs`.
+   *
+   * With `stopAt` the attempt gets `timeoutMs` or what is left before it,
+   * whichever is less, and none at all once it has passed. Either way the
+   * error is a retryable timeout: the caller's queue tries the row again on a
+   * later run.
    */
   const attempt = (spec: RequestSpec): Promise<AttemptResult> =>
     limit(async () => {
+      const limitMs = Math.min(timeoutMs, stopAt - now());
+      if (limitMs <= 0) {
+        throw new BaserowError(
+          'timeout',
+          `Baserow ${spec.label} was not sent: the run's time ran out.`,
+          { retryable: true },
+        );
+      }
+      const cut = limitMs < timeoutMs ? ", when the run's time ran out" : '';
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timedOut = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
           reject(
-            new BaserowError('timeout', `Baserow ${spec.label} timed out after ${timeoutMs}ms.`, { retryable: true }),
+            new BaserowError(
+              'timeout',
+              `Baserow ${spec.label} timed out after ${limitMs}ms${cut}.`,
+              { retryable: true },
+            ),
           );
-        }, timeoutMs);
+        }, limitMs);
       });
 
       const exchange = async (): Promise<AttemptResult> => {
@@ -549,7 +580,10 @@ export function createBaserowClient(options: BaserowClientOptions): BaserowClien
         // A create that may have landed is not ours to repeat (see 4 above).
         const ambiguousCreate = spec.method === 'POST' && error.kind !== 'rate-limited';
         if (!error.retryable || ambiguousCreate || tries >= maxRetries) throw error;
-        await sleep(delayFor(error, tries));
+        const delay = delayFor(error, tries);
+        // A retry that could not start before the run ends is not waited for.
+        if (now() + delay >= stopAt) throw error;
+        await sleep(delay);
       }
     }
   };

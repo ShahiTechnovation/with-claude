@@ -33,6 +33,7 @@
  * deployment is a free way to burn somebody's build minutes.
  */
 import type { APIRoute } from 'astro';
+import { startDeadline } from '@/server/deadline';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
 import { requestRebuild } from '@/server/rebuild';
 
@@ -46,6 +47,7 @@ function json(body: unknown, status: number): Response {
 }
 
 async function trigger(request: Request): Promise<Response> {
+  const deadline = startDeadline();
   const secret = process.env.CRON_SECRET;
 
   // No secret configured is a refusal, not a bypass. An open trigger is worse
@@ -60,8 +62,9 @@ async function trigger(request: Request): Promise<Response> {
   }
 
   // Through the one deploy path (`src/server/rebuild.ts`). The nightly call is
-  // never held back by the limiter and does not count toward the day's cap.
-  const outcome = await requestRebuild({ nightly: true });
+  // never held back by the limiter and does not count toward the day's cap. It
+  // is always made; the deadline only cuts how long it waits for the answer.
+  const outcome = await requestRebuild({ nightly: true }, { deadline });
   if (outcome.triggered) {
     console.log('[cron/rebuild] Nightly rebuild triggered.');
     return json({ triggered: true }, 202);
