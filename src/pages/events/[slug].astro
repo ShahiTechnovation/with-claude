@@ -30,7 +30,7 @@ import { cardProps } from '@/lib/project-display';
 import { listJoin } from '@/lib/words';
 import { registrationLink } from '@/lib/attribution';
 import { CREDIT_ROLE_LABEL } from '@/lib/credits';
-import { asset } from '@/lib/images';
+import { asset, galleryStyle } from '@/lib/images';
 import { titles, trail } from '@/lib/seo';
 import {
   isForthcoming,
@@ -228,17 +228,17 @@ const photos = (event.photos ?? []).flatMap((photo) => {
   );
   return [];
 });
-// In a 3:2 tile an upright photo (9:16 to 3:4) shows only the middle 37-50% of its height, and the
-// 2:1 wide tile less; centred, that cut heads off. People's heads sit in the upper third, so
-// upright photos frame high. A few upright scenes frame lower. EventPhoto has no field for this
-// (nor event_photos), so those are keyed here by asset.
+// A portrait is floored at the 4:3 gallery box: a 9:16 frame shows about 42% of its height, a
+// 3:4 frame about 56%. Centred, that cut removes heads; people's heads sit in the upper third,
+// so upright photos frame high. A few upright scenes frame lower. EventPhoto has no field for
+// this (nor event_photos), so those are keyed here by asset.
 const framing: Record<string, string> = {
   'events/vol14-2.jpg': '50% 75%', // the queue on the red carpet, not the garden above it
   'events/vol14-5.jpg': '50% 50%', // the speaker stands at mid-height, beside the slide
   'events/claude-code-workshop-19-november-4.jpg': '50% 60%', // the room facing the screen, not the ceiling
 };
 const photoStyle = ({ width, height }: ImageMetadata, src: string) =>
-  height > width ? `object-position: ${framing[src] ?? '50% 30%'}` : undefined;
+  galleryStyle(width, height, src, framing);
 const written = writtenForEvent(event.slug, [
   ...recaps.map((story) => ({
     href: `/stories/${story.slug}/`,
@@ -799,6 +799,7 @@ const written = writtenForEvent(event.slug, [
     padding: 0;
     display: grid;
     gap: 14px;
+    align-items: start;
   }
 
   .event-photos figure {
@@ -810,7 +811,6 @@ const written = writtenForEvent(event.slug, [
   .event-photos img {
     display: block;
     width: 100%;
-    aspect-ratio: 3 / 2;
     object-fit: cover;
     border-radius: var(--radius-md);
   }
@@ -823,10 +823,6 @@ const written = writtenForEvent(event.slug, [
 
     .event-photos .is-wide {
       grid-column: 1 / -1;
-    }
-
-    .event-photos .is-wide img {
-      aspect-ratio: 2 / 1;
     }
   }
 

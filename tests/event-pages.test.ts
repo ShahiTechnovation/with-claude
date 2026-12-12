@@ -88,14 +88,14 @@ describe('the event pages', () => {
   });
 
   /**
-   * In a 3:2 tile an upright photo (9:16 to 3:4) shows only the middle 37-50% of its height, and the
-   * 2:1 wide tile less; centred, that cut heads off.
+   * A portrait is clamped up to the 4:3 floor, where a centred crop would still cut heads off;
+   * `galleryStyle` writes the inline `object-position` that keeps it high, and landscapes get
+   * none. The exact returned template is asserted in `event-gallery.test.ts`.
    */
   it('frames an upright photo high, and leaves landscape photos centred', async () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
-    expect(page).toMatch(
-      /const photoStyle = \(\{ width, height \}: ImageMetadata, src: string\) =>\s*height > width \? `object-position: \$\{framing\[src\] \?\? '50% 30%'\}` : undefined;/,
-    );
+    expect(page).toContain('const photoStyle = ({ width, height }: ImageMetadata, src: string) =>');
+    expect(page).toContain('galleryStyle(width, height, src, framing);');
     expect(page).toContain('style={photoStyle(photo.image, photo.src)}');
     // Every framing key is an upright photo on the record, or it would never apply. An empty map is fine.
     const start = page.indexOf('const framing');
