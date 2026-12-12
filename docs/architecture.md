@@ -632,7 +632,7 @@ Required in production:
 | `DATABASE_URL`                  | Neon, pooled                                |
 | `DATA_SOURCE`                   | `db`                                        |
 | `SUBMISSION_IP_SALT`            | submission rate limiting                    |
-| `CRON_SECRET`                   | both cron routes refuse without it          |
+| `CRON_SECRET`                   | the cron routes refuse without it           |
 | `PUBLIC_PRIVY_APP_ID`           | browser; without it Privy cannot initialise |
 | `PRIVY_APP_ID`                  | server; must be the same app                |
 | `RESEND_API_KEY`, `RESEND_FROM` | transactional mail                          |
@@ -645,11 +645,19 @@ connected).
 
 `GET /api/health` reports every one of these as a **boolean** — never a value,
 a prefix or a length. It also reports database reachability, latency, region,
-and per-source sync freshness, because a feed that stopped parsing three weeks
-ago looks exactly like a quiet community until someone checks `lastSyncedAt`.
-These details need `Authorization: Bearer $CRON_SECRET`. Anyone else gets only
-`{ "ok": true }`, or `{ "ok": false }` with a 503 when a `select 1` fails, so
-uptime monitors still see an outage.
+per-source sync freshness, because a feed that stopped parsing three weeks ago
+looks exactly like a quiet community until someone checks `lastSyncedAt`, and
+`migrations`: the latest applied migration's tag and how many migrations this
+deployment has that the database does not (`pending`) or the reverse
+(`unknown`). These details need `Authorization: Bearer $CRON_SECRET`, and only
+then does it query the database: `ok` is `false`, with a 503, when the
+database cannot be reached.
+
+Anyone else gets `{ "ok": true }` with a 200 and **no query at all**. Every
+query keeps Neon awake for five more minutes, so a monitor pinging a
+database-checking endpoint every few minutes would keep it awake all month,
+which is how the free allowance ran out in November 2026. A bare ping says the
+function answers, not that the database does.
 
 ---
 
@@ -676,6 +684,12 @@ existing row can be invalidated. Production carried 75 builders, 27 projects,
 
 Existing community records are real data. They are not normalised, rewritten or
 deleted to make a test pass.
+
+Applying a migration to production, and checking which migrations production
+has (`npm run db:status`, read-only), follow one procedure:
+[`docs/runbook-database-changes.md`](runbook-database-changes.md). It covers
+numbering, guards, rehearsal, data-only migrations, release packets and
+rollback, given that Neon's migrator runs without a transaction.
 
 ---
 

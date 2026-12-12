@@ -191,6 +191,7 @@ that prefix, and `tests/security.test.ts` searches the built bundle for connecti
 | `npm run build:admin`             | Build the admin                                                   |
 | `npm run db:generate`             | Generate SQL in `db/migrations/` after a change to `db/schema.ts` |
 | `npm run db:migrate`              | Apply migrations to `DATABASE_URL`                                |
+| `npm run db:status`               | List applied, pending and unknown migrations. Read-only           |
 | `npm run db:import`               | Copy `src/data` into the database. Local and staging only         |
 | `npm run db:create-user`          | Create, update or deactivate an admin or editor account           |
 | `npm run db:studio`               | Browse the database with Drizzle Studio                           |
@@ -232,7 +233,8 @@ Database tests run against PGlite in-process, so they need no server, credential
 3. `npm run build:admin`, which type-checks and builds the separate admin app.
 4. `npx vitest run --maxWorkers=2`
 
-`main` should require the `CI / check` status.
+Making `main` require the `CI / check` status is planned. `main` has no branch protection yet, so a
+failing check does not block a merge.
 
 `Preview smoke` (`.github/workflows/preview-smoke.yml`) runs when Vercel reports a deployment of the
 `with-claude` project through `repository_dispatch` (`vercel.deployment.success` and
@@ -321,7 +323,14 @@ so a sync that changes a public record asks for its own rebuild instead of relyi
 ### Database changes
 
 Migrations are committed SQL in `db/migrations/`, and they're the only way the production schema
-changes. A maintainer applies them with `npm run db:migrate`.
+changes. A maintainer applies them with `npm run db:migrate`. `npm run db:status` shows which
+migrations a database has applied, which are pending and which it has that the checkout doesn't. It
+only reads, and prints the host but never the connection string.
+
+Every production database change, schema or data, follows
+[`docs/runbook-database-changes.md`](docs/runbook-database-changes.md): claim a migration number,
+guard the SQL, rehearse, check with `db:status`, apply, check again, then ship the code that
+depends on it.
 
 **Apply a migration before deploying code that reads its columns.** A whole-row Drizzle select
 names every column in `db/schema.ts`, so new code fails on a database that doesn't have the column
@@ -333,15 +342,24 @@ new column.
 Every secret here is server-side. `PUBLIC_SITE_URL` is the only `PUBLIC_` setting, and it isn't a
 secret:
 
-| Variable             | Notes                                                                |
-| -------------------- | -------------------------------------------------------------------- |
-| `DATABASE_URL`       | The same database as the public site. One schema, one database       |
-| `BETTER_AUTH_SECRET` | 32 random bytes. Rotating it signs everybody out                     |
-| `BETTER_AUTH_URL`    | `https://admin.withclaude.in`, no trailing slash. Must match exactly |
-| `RESEND_API_KEY`     | Required in production, where sign-in fails without it               |
-| `RESEND_FROM`        | An address on a domain verified in Resend                            |
-| `RESEND_REPLY_TO`    | Optional                                                             |
-| `PUBLIC_SITE_URL`    | Optional. The public site's origin; defaults to the production URL   |
+| Variable                 | Notes                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`           | The same database as the public site. One schema, one database               |
+| `BETTER_AUTH_SECRET`     | 32 random bytes. Rotating it signs everybody out                             |
+| `BETTER_AUTH_URL`        | `https://admin.withclaude.in`, no trailing slash. Must match exactly         |
+| `RESEND_API_KEY`         | Required in production, where sign-in fails without it                       |
+| `RESEND_FROM`            | An address on a domain verified in Resend                                    |
+| `RESEND_REPLY_TO`        | Optional                                                                     |
+| `PUBLIC_SITE_URL`        | Optional. The public site's origin; defaults to the production URL           |
+| `VERCEL_DEPLOY_HOOK_URL` | The public site's deploy hook. Publishing and takedowns ask for rebuilds     |
+| `BASEROW_SYNC_ENABLED`   | Same as the public site. The Content sync page and its actions read it       |
+| `BASEROW_API_URL`        | Same as the public site                                                      |
+| `BASEROW_READ_TOKEN`     | Same as the public site                                                      |
+| `BASEROW_WEBHOOK_SECRET` | Same as the public site. Without it, an enabled sync counts as misconfigured |
+| `BASEROW_CONFIG`         | Same as the public site                                                      |
+
+`BASEROW_IMPORT_TOKEN` belongs to the importer on a maintainer's machine. Never set it on either
+Vercel project.
 
 Create the first account from a machine with the production `DATABASE_URL`:
 
