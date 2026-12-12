@@ -31,10 +31,25 @@
  * is the other thing that fails silently — a feed that stopped parsing three
  * weeks ago looks exactly like a quiet community until someone checks
  * `lastSyncedAt`.
+ *
+ * `migrations` is the third: which migration the database has applied last,
+ * and how many this deployment's journal has that the database does not. A
+ * pending count above zero means this deployment's code is ahead of the
+ * database, which is how a column a page reads goes missing. Rows
+ * are matched by the journal's `when`, as `db:migrate` matches them; the
+ * hashes are not checked here, because the SQL files are not in the function.
+ * `npm run db:status` checks them. `null` when the table could not be read,
+ * which does not make the database unreachable.
  */
 import type { APIRoute } from 'astro';
 import { sql } from 'drizzle-orm';
-import { pooledDb } from '../../../db/pool';
+import journal from '../../../db/migrations/meta/_journal.json';
+import {
+  APPLIED_MIGRATIONS_SQL,
+  compareMigrations,
+  toAppliedRows,
+} from '../../../db/migration-status';
+import { pooledDb, type PooledDatabase } from '../../../db/pool';
 import { ingestionMode } from '@/server/events/registry';
 import { sourceHealth } from '@/server/events/sync';
 import { privyConfig } from '@/server/auth/privy';
@@ -43,6 +58,12 @@ import { secretMatches } from '@/server/integrations/baserow/webhook';
 import { json } from '@/server/http/guard';
 
 export const prerender = false;
+
+async function migrationState(db: PooledDatabase) {
+  const result = await db.execute(sql.raw(APPLIED_MIGRATIONS_SQL));
+  const status = compareMigrations(journal.entries, toAppliedRows(result.rows));
+  return { latest: status.latest, pending: status.pending.length, unknown: status.unknown.length };
+}
 
 export const GET: APIRoute = async ({ request }) => {
   const secret = process.env.CRON_SECRET;
@@ -99,6 +120,7 @@ export const GET: APIRoute = async ({ request }) => {
 
   let database: { reachable: boolean; latencyMs?: number } = { reachable: false };
   let sources: Awaited<ReturnType<typeof sourceHealth>> = [];
+  let migrations: Awaited<ReturnType<typeof migrationState>> | null = null;
 
   try {
     const db = pooledDb();
@@ -106,6 +128,7 @@ export const GET: APIRoute = async ({ request }) => {
     await db.execute(sql`select 1`);
     database = { reachable: true, latencyMs: Date.now() - started };
     sources = await sourceHealth(db);
+    migrations = await migrationState(db).catch(() => null);
   } catch {
     // The reason is deliberately dropped. A driver error can name a host, a
     // user and a database, and this response is public.
@@ -122,6 +145,7 @@ export const GET: APIRoute = async ({ request }) => {
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
       configured,
       database,
+      migrations,
       events: {
         mode: mode.mode,
         // Never true. §56.
