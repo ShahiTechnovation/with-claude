@@ -33,10 +33,23 @@ laptop, so the procedure is the safety net: nothing in CI or in the deploy appli
   A push to `main` deploys both the public site and the admin.
 - **Public pages show the database as of their build.** A data change reaches the site only after a
   rebuild: the nightly one at 22:30 UTC (04:00 IST), or a redeploy.
-- **Previews may share the production database.** `docs/implementation-progress.md` (October 2026)
-  calls the Neon database in `.env` "the shared preview/production database". Until someone
-  confirms otherwise, treat a preview as production: never try a migration there, and expect a pull
-  request's preview to break if its code reads a column production does not have yet.
+- **Previews and local Vercel tooling use the production database.** On the `with-claude` project,
+  one `DATABASE_URL` entry, managed by the Vercel–Neon integration, covers Production, Preview and
+  Development. Until that is fixed:
+  - every preview deployment's API and member routes read and write production;
+  - `vercel env pull` writes the production URL into the file it creates, and `vercel dev` runs
+    against production;
+  - a pull request's preview fails on its API and member routes if its code reads a column
+    production does not have yet.
+
+  Never try a migration on a preview, and never use `vercel env pull` to fill in a `.env` for this
+  procedure. Fix the sharing in the Neon integration (Vercel → Storage), not by editing the
+  managed entry, which would change Production's value too. Admin previews have no `DATABASE_URL`
+  and reach no database.
+
+- **Production deploys only by merging to `main`.** `vercel --prod` from a laptop skips the `check`
+  Deployment Check and goes live anyway; it happened four times in November 2026. Do not use it,
+  for this procedure or any other.
 - **There is no down migration and no automatic rollback.** Vercel's Instant Rollback rolls back
   code, never the database.
 
@@ -114,7 +127,10 @@ for a data migration, that the database agrees with `src/data` afterwards, as
 
 ### 3. Rehearse
 
-On a **Neon branch of production**, which has production's rows and production's migrator:
+On a **Neon branch of production**, which has production's rows and production's migrator. The
+database lives in a Neon organisation that Vercel's marketplace integration manages, which a
+personal Neon login may not see. Open it from Vercel → Storage → the Neon store → Open in Neon, and
+create the branch there if `neonctl` cannot reach the project:
 
 ```bash
 neonctl branches create --name rehearse-0022 --no-secrets   # --parent: the production branch
@@ -206,6 +222,8 @@ DATABASE_URL="<production>" npm run db:status   # exit 0, and your tag as "Lates
 - **Data change:** rebuild, so the pages carry it. Either wait for the nightly rebuild or redeploy
   the current production deployment in Vercel. Then check the pages in a browser.
 
+Never ship with `vercel --prod` from a laptop: it skips the `check` gate.
+
 ## Data-only migrations
 
 A data-only migration changes rows, not the schema, and no code depends on it, so the pull request
@@ -254,9 +272,9 @@ Nothing on Neon is transactional and there is no down migration, so a rollback i
    the mirroring migration.
 3. **Restore** to the restore point branch
    (`neonctl branches restore <production branch> before-0022 --preserve-under-name <name>`), or
-   to a point in time within Neon's restore window. This loses every write since, including member
-   edits, submissions and audit rows. It is the owner's decision. The window on the current plan
-   has not been confirmed.
+   to a point in time within Neon's restore window, which is at most 6 hours on the Free plan. That
+   is why step 5 makes a restore point branch first. A restore loses every write since, including
+   member edits, submissions and audit rows. It is the owner's decision.
 
 Do not delete or edit rows in `drizzle.__drizzle_migrations` to undo a migration. Deleting the
 newest row makes the next `db:migrate` run that file again. Deleting an older one only hides the

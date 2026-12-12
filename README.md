@@ -101,7 +101,7 @@ public/              static files served as-is
 
 ### Prerequisites
 
-- Node.js 22.23.4 or later. CI runs Node 24.
+- Node.js 24. Vercel runs 24.x on both projects, and CI runs Node 24.
 - npm. The repo is an npm workspace, with `admin/` as its second package.
 - Optional: a local PostgreSQL, if you're working on the database or the admin.
 
@@ -158,20 +158,21 @@ links are built from it, and every state-changing request is checked against it.
 All variables are documented in `.env.example` and `admin/.env.example`. The main groups for the
 public site:
 
-| Variable                                                  | Purpose                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `DATABASE_URL`                                            | Neon or local PostgreSQL. Needed by the member area, API and CLIs  |
-| `DATABASE_URL_READONLY`                                   | A SELECT-only role for the build snapshot (`db/readonly-role.sql`) |
-| `DATA_SOURCE`                                             | `ts` (default, the rollback path) or `db` (what production runs)   |
-| `SUBMISSION_IP_SALT`                                      | Salt for hashing submitter IPs. Rotating it resets rate limits     |
-| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`        | The submission acknowledgement email                               |
-| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, `PRIVY_APP_SECRET` | Member sign-in                                                     |
-| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS`    | Optional Privy settings                                            |
-| `BLOB_READ_WRITE_TOKEN`                                   | Vercel Blob, for member uploads. Injected by Vercel                |
-| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                        | Optional overrides for the event feed                              |
-| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                     | Only for a calendar this account administers                       |
-| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                   | Scheduled jobs, and rebuilds when content changes                  |
-| `BASEROW_*`                                               | Content operations. See `docs/baserow/setup.md`                    |
+| Variable                                               | Purpose                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `DATABASE_URL`                                         | Neon or local PostgreSQL. Needed by the member area, API and CLIs   |
+| `DATABASE_URL_READONLY`                                | A SELECT-only role for the build snapshot (`db/readonly-role.sql`)  |
+| `DATA_SOURCE`                                          | `ts` (default, the rollback path) or `db` (what production runs)    |
+| `SUBMISSION_IP_SALT`                                   | Salt for hashing submitter IPs. Rotating it resets rate limits      |
+| `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`     | The submission acknowledgement email                                |
+| `PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`                  | Member sign-in                                                      |
+| `PRIVY_APP_SECRET`                                     | Optional. No code reads it today                                    |
+| `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS` | Optional Privy settings                                             |
+| `BLOB_READ_WRITE_TOKEN`                                | Vercel Blob, for member uploads. Set by hand, not by the store link |
+| `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                     | Optional overrides for the event feed                               |
+| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                  | Only for a calendar this account administers                        |
+| `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                | Scheduled jobs, and rebuilds when content changes                   |
+| `BASEROW_*`                                            | Content operations. See `docs/baserow/setup.md`                     |
 
 Never prefix a secret with `PUBLIC_`. Astro inlines `PUBLIC_*` variables into the browser bundle.
 The only `PUBLIC_` variables are non-secret settings: the two `PUBLIC_PRIVY_*` values here, and the
@@ -354,7 +355,7 @@ secret:
 | `VERCEL_DEPLOY_HOOK_URL` | The public site's deploy hook. Publishing and takedowns ask for rebuilds     |
 | `BASEROW_SYNC_ENABLED`   | Same as the public site. The Content sync page and its actions read it       |
 | `BASEROW_API_URL`        | Same as the public site                                                      |
-| `BASEROW_READ_TOKEN`     | Same as the public site                                                      |
+| `BASEROW_READ_TOKEN`     | Same as the public site. Set it here before the sync is turned on            |
 | `BASEROW_WEBHOOK_SECRET` | Same as the public site. Without it, an enabled sync counts as misconfigured |
 | `BASEROW_CONFIG`         | Same as the public site                                                      |
 

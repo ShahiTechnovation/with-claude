@@ -639,9 +639,9 @@ Required in production:
 | `VERCEL_DEPLOY_HOOK_URL`        | every rebuild; set on both Vercel projects  |
 
 Optional: `PRIVY_VERIFICATION_KEY` (JWKS fallback otherwise),
-`PRIVY_APP_SECRET` (only for SDK calls that need it), `LUMA_*` (all default to
-the public feed), `BLOB_READ_WRITE_TOKEN` (injected when the store is
-connected).
+`PRIVY_APP_SECRET` (no code reads it today), `LUMA_*` (all default to the
+public feed), `BLOB_READ_WRITE_TOKEN` (member uploads answer 503 without it;
+connecting the Blob store sets only `BLOB_STORE_ID`, so it is set by hand).
 
 `GET /api/health` reports every one of these as a **boolean** — never a value,
 a prefix or a length. It also reports database reachability, latency, region,

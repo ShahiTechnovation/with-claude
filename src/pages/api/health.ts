@@ -106,8 +106,9 @@ export const GET: APIRoute = async ({ request }) => {
      *
      * Reporting them as equivalent made this endpoint answer `blob: true` on a
      * deployment where every upload would fail — the exact opposite of what a
-     * health check is for. Production currently has `BLOB_STORE_ID` (the store
-     * is connected) but no read-write token, so this correctly reads false.
+     * health check is for. Connecting the store gives a deployment
+     * `BLOB_STORE_ID`, not this token. Production has the token; previews have
+     * only the store id, so they correctly read false.
      */
     blob: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
     resend: Boolean(process.env.RESEND_API_KEY?.trim()),
