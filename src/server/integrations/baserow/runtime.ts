@@ -8,17 +8,22 @@
  * or not.
  */
 import { pooledDb } from '../../../../db/pool';
+import { startDeadline, type Deadline } from '../../deadline';
 import { requestRebuild } from '../../rebuild';
 import { createBaserowClient } from './client';
 import { baserowSettings, type BaserowSettings } from './config';
 import { endRun, pruneJobs, reconcile, runQueue, startRun, type RunCounts } from './sync';
 
 /**
- * Vercel functions here are capped at 40 s; the header of `src/server/rebuild.ts` has what that
- * covers. These budgets were set when the cap was 15 s and were not changed.
+ * How long one run works the queue (the cron's scan comes out of the same slice). Set when the
+ * functions were capped at 15 s and not changed. The cap is now 40 s, and the whole run, the
+ * scan, the queue and the rebuild it asks for, is bounded by its `Deadline`
+ * (`src/server/deadline.ts`).
  */
 export const WEBHOOK_BUDGET_MS = 8_000;
 export const CRON_BUDGET_MS = 12_000;
+/** What a run keeps back from its deadline to record itself: `endRun()`, and `pruneJobs()` for the cron. */
+export const CLOSE_RESERVE_MS = 3_000;
 
 export function readySettings():
   (BaserowSettings & { config: NonNullable<BaserowSettings['config']>; readToken: string }) | null {
@@ -43,10 +48,22 @@ export interface SyncOutcome {
   reconcile?: unknown;
 }
 
+/**
+ * One bounded run. `deadline` is the run's clock, started when the webhook or cron handler began;
+ * without one (the admin's buttons) the run starts its own.
+ *
+ *   the scan    may use the run's time, less `CLOSE_RESERVE_MS`. A table it could not finish
+ *               is reported incomplete, which infers no deletion, and is scanned again next run
+ *   the queue   works until `budgetMs` after the run started, and no later than the scan's end.
+ *               No Baserow request outlasts it (`stopAt`); a job cut short is retried later
+ *   the rebuild skipped as `deadline` when the hook's 20 seconds no longer fit, and then rides
+ *               the next build, at the latest the nightly one (`src/server/rebuild.ts`)
+ */
 export async function runSync(
   trigger: 'webhook' | 'reconcile' | 'manual',
-  options: { reconcileFirst: boolean; budgetMs: number },
+  options: { reconcileFirst: boolean; budgetMs: number; deadline?: Deadline },
 ): Promise<SyncOutcome> {
+  const deadline = options.deadline ?? startDeadline();
   const settings = readySettings();
   if (!settings) {
     const s = baserowSettings();
@@ -57,22 +74,29 @@ export async function runSync(
     };
   }
   const db = pooledDb();
-  const client = createBaserowClient({ baseUrl: settings.apiUrl, token: settings.readToken });
+  const client = (stopAt: number) =>
+    createBaserowClient({ baseUrl: settings.apiUrl, token: settings.readToken, stopAt });
   const started = Date.now();
   const runId = await startRun(db, trigger);
+  const workEnd = deadline.at - CLOSE_RESERVE_MS;
   try {
     const report = options.reconcileFirst
-      ? await reconcile(db, client, settings.config)
+      ? await reconcile(db, client(workEnd), settings.config)
       : undefined;
-    const remaining = Math.max(1_000, options.budgetMs - (Date.now() - started));
-    const counts = await runQueue(db, client, settings.config, { budgetMs: remaining, trigger });
+    const queueEnd = Math.min(started + options.budgetMs, workEnd);
+    const counts = await runQueue(db, client(queueEnd), settings.config, {
+      budgetMs: Math.max(0, queueEnd - Date.now()),
+      trigger,
+    });
     await endRun(db, runId, { ...counts, ...(report ? { reconcile: report } : {}) });
     if (trigger === 'reconcile') await pruneJobs(db);
     // The public pages are built ahead of time. A run that wrote a record (applied it, held it
     // back as a draft, or archived one deleted upstream) asks for a rebuild; a run that found
     // nothing changed asks for none. The reconcile cron no longer has to finish before the
     // nightly rebuild starts.
-    if (counts.applied + counts.held + counts.tombstoned > 0) await requestRebuild({}, { db });
+    if (counts.applied + counts.held + counts.tombstoned > 0) {
+      await requestRebuild({}, { db, deadline });
+    }
     return { ran: true, started: true, counts, reconcile: report };
   } catch (error) {
     // Before `endRun`: it keeps 300 characters and no stack, and it can fail

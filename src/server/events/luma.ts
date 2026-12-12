@@ -37,7 +37,13 @@
  * `REFRESH-INTERVAL:PT12H`.
  */
 import { parseIcs, parseIcsDate, text, type IcsEvent } from './ics';
-import { isCancelledStatus, type EventSource, type FetchResult, type NormalizedEvent } from './source';
+import {
+  isCancelledStatus,
+  type EventSource,
+  type FetchOptions,
+  type FetchResult,
+  type NormalizedEvent,
+} from './source';
 
 /** The calendar this community actually runs on. */
 export const CLAUDE_COMMUNITY_CALENDAR_ID = 'cal-TOpA5LAFfuDeFpu';
@@ -51,7 +57,18 @@ export function lumaIcsUrl(calendarId: string): string {
 const USER_AGENT = 'WithClaude/1.0 (+https://www.withclaude.in)';
 
 /** One fetch should not be able to hang a cron invocation. */
-const FETCH_TIMEOUT_MS = 20_000;
+export const FETCH_TIMEOUT_MS = 20_000;
+
+/**
+ * This fetch's limit: its own 20 seconds, or what the run has left if that is
+ * less. The code a cut fetch fails with says which of the two it was.
+ */
+function fetchLimit(options: FetchOptions): { ms: number; code: 'TIMEOUT' | 'DEADLINE' } {
+  const given = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  return given < FETCH_TIMEOUT_MS
+    ? { ms: Math.max(0, given), code: 'DEADLINE' }
+    : { ms: FETCH_TIMEOUT_MS, code: 'TIMEOUT' };
+}
 
 /**
  * Strip the Luma `UID` down to its stable event id.
@@ -194,9 +211,14 @@ export function normalizeLumaIcsEvent(event: IcsEvent): NormalizedEvent | null {
   };
 }
 
-async function fetchText(url: string): Promise<{ ok: true; body: string; contentType: string } | { ok: false; reason: string }> {
+async function fetchText(
+  url: string,
+  options: FetchOptions,
+): Promise<{ ok: true; body: string; contentType: string } | { ok: false; reason: string }> {
+  const limit = fetchLimit(options);
+  if (limit.ms === 0) return { ok: false, reason: limit.code };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), limit.ms);
   try {
     const response = await fetch(url, {
       headers: { accept: 'text/calendar, text/plain;q=0.9, */*;q=0.1', 'user-agent': USER_AGENT },
@@ -212,7 +234,10 @@ async function fetchText(url: string): Promise<{ ok: true; body: string; content
   } catch (error) {
     // The URL is not echoed and the error is not stringified — a feed URL is
     // public here, but this helper must stay safe for one that is not.
-    return { ok: false, reason: (error as Error)?.name === 'AbortError' ? 'TIMEOUT' : 'UNREACHABLE' };
+    return {
+      ok: false,
+      reason: (error as Error)?.name === 'AbortError' ? limit.code : 'UNREACHABLE',
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -236,8 +261,8 @@ export class LumaIcsSource implements EventSource {
     this.feedUrl = options.feedUrl ?? lumaIcsUrl(this.calendarId);
   }
 
-  async fetch(): Promise<FetchResult> {
-    const response = await fetchText(this.feedUrl);
+  async fetch(options: FetchOptions = {}): Promise<FetchResult> {
+    const response = await fetchText(this.feedUrl, options);
     if (!response.ok) return { ok: false, reason: response.reason };
 
     /**
@@ -321,9 +346,11 @@ export class LumaApiSource implements EventSource {
     return new LumaApiSource(apiKey, env.LUMA_CALENDAR_ID?.trim() || undefined);
   }
 
-  async fetch(): Promise<FetchResult> {
+  async fetch(options: FetchOptions = {}): Promise<FetchResult> {
+    const limit = fetchLimit(options);
+    if (limit.ms === 0) return { ok: false, reason: limit.code };
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), limit.ms);
     try {
       const response = await fetch('https://public-api.lu.ma/public/v1/calendar/list-events', {
         // The key travels in a header, never a query string — a URL ends up in
@@ -359,7 +386,10 @@ export class LumaApiSource implements EventSource {
         note: `api ${events.length} events (first page only)`,
       };
     } catch (error) {
-      return { ok: false, reason: (error as Error)?.name === 'AbortError' ? 'TIMEOUT' : 'UNREACHABLE' };
+      return {
+        ok: false,
+        reason: (error as Error)?.name === 'AbortError' ? limit.code : 'UNREACHABLE',
+      };
     } finally {
       clearTimeout(timer);
     }

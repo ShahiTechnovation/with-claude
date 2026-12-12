@@ -7,19 +7,30 @@ and three free limits ran out (Neon compute, Neon transfer, Vercel function CPU)
 
 ## What is served how
 
-| Response                                                                                                                                                            | How                          | Cache-Control                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------- |
-| Public pages: home, events, an event, cities, a city, ambassadors, an ambassador, builders, a builder, projects, a project, discover, gallery, and the static pages | A file, written by the build | Vercel's default for static files                                 |
-| `/sitemap.xml`                                                                                                                                                      | A file, written by the build | Vercel's default for static files                                 |
-| `/_astro/*` assets, resized images included                                                                                                                         | Files, content-hashed        | immutable, 1 year                                                 |
-| An address with no file (an unknown slug, a hidden or unpublished record)                                                                                           | `404.html`, status 404       | Vercel's default                                                  |
-| `/me/*`, sign-in gates                                                                                                                                              | Function, per request        | `private, no-store` + `X-Robots-Tag: noindex`                     |
-| Moderator view, `/me/moderate/projects/<slug>/` and `/me/moderate/builders/<slug>/`                                                                                 | Function, per request        | `private, no-store` + `X-Robots-Tag: noindex`, on the 404 as well |
-| `/not-found/` (what an on-demand route rewrites to)                                                                                                                 | Function                     | `public, max-age=0, s-maxage=30, stale-while-revalidate=30`       |
-| API routes                                                                                                                                                          | Function                     | `private, no-store` (route) / `no-store` (vercel.json)            |
+| Response                                                                                                                                                            | How                          | Cache-Control                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------- |
+| Public pages: home, events, an event, cities, a city, ambassadors, an ambassador, builders, a builder, projects, a project, discover, gallery, and the static pages | A file, written by the build | Vercel's default for static files                                                      |
+| `/sitemap.xml`                                                                                                                                                      | A file, written by the build | Vercel's default for static files                                                      |
+| `/_astro/*` assets, resized images included                                                                                                                         | Files, content-hashed        | immutable, 1 year                                                                      |
+| An address with no file (an unknown slug, a hidden or unpublished record)                                                                                           | `404.html`, status 404       | Vercel's default                                                                       |
+| `/me/*`, sign-in gates                                                                                                                                              | Function, per request        | `private, no-store` + `X-Robots-Tag: noindex`                                          |
+| Moderator view, `/me/moderate/projects/<slug>/` and `/me/moderate/builders/<slug>/`                                                                                 | Function, per request        | `private, no-store` + `X-Robots-Tag: noindex`, on the 404 as well                      |
+| `/not-found/` (what an on-demand route rewrites to)                                                                                                                 | Function                     | `public, max-age=0, s-maxage=30, stale-while-revalidate=30`                            |
+| `/api/cities/`, the account editors' city list                                                                                                                      | Function                     | `public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=86400` |
+| Other API routes                                                                                                                                                    | Function                     | `private, no-store` (route) / `no-store` (vercel.json)                                 |
 
 The cache headers for the on-demand responses are defined in `src/server/http/cache.ts`. The list
 of on-demand routes is closed: `tests/admin-isolation.test.ts` fails when a route joins it.
+
+`/api/cities/` is the one API answer the CDN keeps. It is the same list of published cities for
+every caller, read with no session, and it used to read the database on every call, so anyone could
+keep Neon awake with it. Now the database is read at most once an hour in each CDN region that is
+asked. A new deployment starts with an empty cache, and every staff change to a city asks for a
+rebuild, so the list normally changes with the city pages; when the limiter holds that rebuild back
+it is at most an hour behind, and the server still checks the city a member picks. `vercel.json`
+leaves the route out of the `no-store` it puts on every other `/api/*` address. Vercel's CDN does
+not store an answer to a request with an `Authorization` header, so the editors fetch it with a
+plain `fetch`, not `account.fetch` (`tests/api-cities.test.ts`).
 
 The build reads the database once, in the prebuild (`db/snapshot.ts`), and writes
 `.astro/dataset.json`. `astro build` opens no connection. If a read fails, the prebuild exits
@@ -34,11 +45,11 @@ rebuild is requested, and the change shows when that build is promoted.
 (`VERCEL_DEPLOY_HOOK_URL`). It limits how often the hook is called, because every build reads the
 whole record from the database:
 
-| Request | When                                                                                                                                                                                                                    | Rule                                                                                                                                                                         |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| urgent  | a staff takedown: hide or remove on the site, restrict / archive / delete in the admin, a published record leaving `published`, disabling an ambassador                                                                 | always calls the hook                                                                                                                                                        |
-| nightly | the 22:30 UTC cron                                                                                                                                                                                                      | always calls the hook                                                                                                                                                        |
-| normal  | everything else that changes a public record: an admin publish or restore, ambassador and host edits, an approved claim, a member's publish / edit / visibility / archive, a Baserow or Luma sync that changed a record | skipped inside 30 seconds of any call, inside 10 minutes of an urgent call, after 20 normal calls in the IST day, and after 5 that one member's own changes started that day |
+| Request | When                                                                                                                                                                                                                    | Rule                                                                                                                                                                                                                                                                                                 |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| urgent  | a staff takedown: hide or remove on the site, restrict / archive / delete in the admin, a published record leaving `published`, disabling an ambassador                                                                 | always calls the hook                                                                                                                                                                                                                                                                                |
+| nightly | the 22:30 UTC cron                                                                                                                                                                                                      | always calls the hook                                                                                                                                                                                                                                                                                |
+| normal  | everything else that changes a public record: an admin publish or restore, ambassador and host edits, an approved claim, a member's publish / edit / visibility / archive, a Baserow or Luma sync that changed a record | skipped inside 30 seconds of any call, inside 10 minutes of an urgent call, after 20 normal calls in the IST day, and after 5 that one member's own changes started that day; and, inside a cron or webhook run, when the claim and the hook's 20 seconds no longer fit in the run's 35 (`deadline`) |
 
 Drafts, reports, submissions, claim requests and sign-in request nothing. Neither does a save that
 changes nothing: the project editor sends every field each time, and an unchanged save writes
@@ -63,14 +74,17 @@ and a request the cap held back "will show by tomorrow morning". Whether a page 
 read from the build snapshot (`projectOnWebsite` and `builderOnWebsite` in
 `src/server/public/pages.ts`), which the account pages share with the public ones.
 
-**The hook call.** It is given 20 seconds (`HOOK_TIMEOUT_MS`). The hook answers in about 10
-seconds, and a member's publish and a moderator's hide wait that long for it. It starts the build
-even when the caller has stopped listening, so a shorter limit reports a rebuild that started as
-one that did not. Both apps' `maxDuration` is 40 seconds; the header of `src/server/rebuild.ts`
-has what that covers and what it does not. A call that fails gives back the 30 seconds and the 10
-minutes it claimed; a takedown that fails gives back only its own 10 minutes, and an earlier
-takedown's stay. The hook's address is a secret and is removed from everything `requestRebuild()`
-logs or returns.
+**The hook call.** It is given 20 seconds (`HOOK_TIMEOUT_MS`). The hook answers in about 10 seconds,
+and a member's publish and a moderator's hide wait that long for it. It starts the build even when
+the caller has stopped listening, so a shorter limit reports a rebuild that started as one that did
+not. Both apps' `maxDuration` is 40 seconds. A cron or webhook run (the event sync, the Baserow
+webhook and reconcile, the nightly cron) shares one 35-second deadline between the feed or Baserow
+and the hook (`src/server/deadline.ts`). A normal request it makes with less than 22 seconds left is
+skipped as `deadline` and rides the next build, at the latest the nightly one; the nightly call is
+always made, its wait cut to what the run has left; a takedown is never cut. A call that fails gives
+back the 30 seconds and the 10 minutes it claimed; a takedown that fails gives back only its own 10
+minutes, and an earlier takedown's stay. The hook's address is a secret and is removed from
+everything `requestRebuild()` logs or returns.
 
 Measured on 1 Dec 2026, the first day `requestRebuild()` had a real hook to call, on two rebuilds
 started by hand. The nightly cron, run once by hand: about 2 minutes from the hook call to the new
@@ -156,6 +170,10 @@ nightly rebuild.
   used to say ("live", "now", "straight away") are gone.
 - `tests/admin-isolation.test.ts` pins the list of on-demand routes and that no prebuilt page
   reads the request.
+- `tests/run-deadline.test.ts` runs the cron routes and the Baserow sync against slow and hung
+  services on a fake clock, and checks that each answers inside the run's 35 seconds and leaves
+  what did not fit for a later run or build. `tests/api-cities.test.ts` pins the city list's cache
+  header, its shape, and the `vercel.json` rule that leaves it out of `no-store`.
 - `tests/directory-filter.test.ts` runs the browser's filter and the SQL filter over the same
   data.
 - `scripts/dev/journey.mjs`, against a local dev server and an isolated database, checks that a

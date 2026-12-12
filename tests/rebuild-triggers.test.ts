@@ -259,7 +259,11 @@ describe('the Baserow sync', () => {
     'a run that %s a row asks for one ordinary rebuild, naming no member',
     async (kind) => {
       expect(await run({ claimed: 1, [kind]: 1 })).toMatchObject({ ran: true });
-      expect(asked.rebuild).toHaveBeenCalledExactlyOnceWith({}, { db });
+      // With the run's deadline, so a rebuild the hook's 20 seconds no longer fit is skipped.
+      expect(asked.rebuild).toHaveBeenCalledExactlyOnceWith(
+        {},
+        { db, deadline: expect.objectContaining({ at: expect.any(Number) }) },
+      );
     },
   );
 

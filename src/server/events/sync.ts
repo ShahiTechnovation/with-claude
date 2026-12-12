@@ -50,6 +50,7 @@ import { PRIVATE_VENUE_NAME, isVenuePlaceholder } from '../../lib/event-display'
 import { canonicalCityName, classifyIndia } from './india';
 import { isCancelledStatus, type EventSource, type NormalizedEvent } from './source';
 import { attributeIngestedEvent, loadAmbassadorIdentities } from './hosts';
+import type { Deadline } from '../deadline';
 import { requestRebuild } from '../rebuild';
 
 export type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -221,27 +222,19 @@ export function registrationKey(url: string | null | undefined): string | null {
   }
 }
 
-/** Safe, structured, and carrying nothing secret. §41. */
-function log(event: string, fields: Record<string, string | number | boolean>): void {
-  console.log(`[events.${event}] ${JSON.stringify(fields)}`);
-}
-
 /**
- * Fetch one source and reconcile it into the database.
- *
- * Returns a summary rather than throwing, because the caller is a cron route
- * whose job is to report what happened, including when the answer is "nothing,
- * the feed was down".
+ * What a sync run keeps back from its deadline (`src/server/deadline.ts`) once
+ * the feed has answered: the writes, a handful of statements on a quiet night
+ * and a few hundred rows on the first, and the audit row. The fetch gets the
+ * rest, up to its own 20 seconds.
  */
-export async function syncSource(
-  source: EventSource,
-  db: AnyDatabase,
-  /** Injected by the tests. */
-  rebuild: typeof requestRebuild = requestRebuild,
-): Promise<SyncSummary> {
-  /** Events this run wrote to the public table. `summary.promoted` also counts the unchanged ones. */
-  let promotedNow = 0;
-  const summary: SyncSummary = {
+export const SYNC_WRITES_RESERVE_MS = 5_000;
+/** A source is started only with this much of the run left: the writes, and 5 seconds to fetch. */
+export const SOURCE_NEEDS_MS = SYNC_WRITES_RESERVE_MS + 5_000;
+
+/** A summary of nothing done yet. */
+function blankSummary(source: EventSource): SyncSummary {
+  return {
     source: source.key,
     mode: source.syncMode,
     ok: false,
@@ -258,6 +251,34 @@ export async function syncSource(
     rejected: 0,
     withdrawn: 0,
   };
+}
+
+/** Safe, structured, and carrying nothing secret. §41. */
+function log(event: string, fields: Record<string, string | number | boolean>): void {
+  console.log(`[events.${event}] ${JSON.stringify(fields)}`);
+}
+
+/**
+ * Fetch one source and reconcile it into the database.
+ *
+ * Returns a summary rather than throwing, because the caller is a cron route
+ * whose job is to report what happened, including when the answer is "nothing,
+ * the feed was down".
+ *
+ * With a `deadline` (the cron and the webhook pass their run's), the fetch is
+ * cut so the writes still fit, and the rebuild it asks for is skipped when the
+ * hook's 20 seconds no longer do (`src/server/rebuild.ts`).
+ */
+export async function syncSource(
+  source: EventSource,
+  db: AnyDatabase,
+  /** Injected by the tests. */
+  rebuild: typeof requestRebuild = requestRebuild,
+  deadline?: Deadline,
+): Promise<SyncSummary> {
+  /** Events this run wrote to the public table. `summary.promoted` also counts the unchanged ones. */
+  let promotedNow = 0;
+  const summary = blankSummary(source);
 
   // ── The source row. Upserted by key, so a new source needs no migration ──
   const [sourceRow] = await db
@@ -289,7 +310,9 @@ export async function syncSource(
     return summary;
   }
 
-  const result = await source.fetch();
+  const result = await source.fetch(
+    deadline ? { timeoutMs: deadline.remaining(SYNC_WRITES_RESERVE_MS) } : undefined,
+  );
 
   if (!result.ok) {
     /**
@@ -863,7 +886,7 @@ export async function syncSource(
    * asks for its own.
    */
   if (promotedNow + summary.withdrawn + summary.hostsMatched + endTimesFilled > 0) {
-    await rebuild({}, { db });
+    await rebuild({}, deadline ? { db, deadline } : { db });
   }
 
   return summary;
@@ -1102,33 +1125,33 @@ async function withdrawEvent(
  *
  * One source failing does not stop the others: they are independent calendars
  * and a partial success is a real outcome that should be recorded as one.
+ *
+ * Nor does one source take the others' time. A source is started only with
+ * `SOURCE_NEEDS_MS` of the run's deadline left; one that is not is reported
+ * as `DEADLINE`, nothing about it is written, and the next run syncs it.
  */
-export async function syncAll(sources: EventSource[], db: AnyDatabase): Promise<SyncSummary[]> {
+export async function syncAll(
+  sources: EventSource[],
+  db: AnyDatabase,
+  deadline?: Deadline,
+): Promise<SyncSummary[]> {
   const summaries: SyncSummary[] = [];
   for (const source of sources) {
+    if (deadline && deadline.remaining() < SOURCE_NEEDS_MS) {
+      log('sync.deferred', { source: source.key, reason: 'DEADLINE' });
+      summaries.push({
+        ...blankSummary(source),
+        reason: 'DEADLINE',
+        note: 'not started: the run was out of time',
+      });
+      continue;
+    }
     try {
-      summaries.push(await syncSource(source, db));
+      summaries.push(await syncSource(source, db, requestRebuild, deadline));
     } catch (error) {
       // The message is not echoed: it can carry a URL or a driver detail.
       log('sync.threw', { source: source.key });
-      summaries.push({
-        source: source.key,
-        mode: source.syncMode,
-        ok: false,
-        reason: 'UNHANDLED',
-        seen: 0,
-        created: 0,
-        updated: 0,
-        unchanged: 0,
-        promoted: 0,
-        matchedCurated: 0,
-        review: 0,
-        rejected: 0,
-        withdrawn: 0,
-        hostsMatched: 0,
-        hostsUnresolved: 0,
-        hostsKept: 0,
-      });
+      summaries.push({ ...blankSummary(source), reason: 'UNHANDLED' });
     }
   }
   return summaries;

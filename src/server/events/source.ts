@@ -128,7 +128,17 @@ export interface EventSource {
   /** The public feed URL, when there is one. Never carries a credential. */
   readonly feedUrl?: string;
 
-  fetch(): Promise<FetchResult>;
+  fetch(options?: FetchOptions): Promise<FetchResult>;
+}
+
+export interface FetchOptions {
+  /**
+   * The most this fetch may take: what the sync's run has left once the
+   * writes after it are kept back (`src/server/deadline.ts`). A source with a
+   * shorter limit of its own keeps it. A fetch cut by this one fails as
+   * `DEADLINE`, and like any failed fetch it changes nothing.
+   */
+  timeoutMs?: number;
 }
 
 /**

@@ -23,6 +23,9 @@ import { createTestDatabase, type TestDatabase } from '../db/testing';
 import * as schema from '../db/schema';
 import { ensureProfileShell, provisionMember, type Member } from '../src/server/auth/member';
 import type { User } from '@privy-io/node/resources';
+import { RUN_BUDGET_MS, startDeadline, type Deadline } from '../src/server/deadline';
+import { SYNC_WRITES_RESERVE_MS } from '../src/server/events/sync';
+import { FETCH_TIMEOUT_MS } from '../src/server/events/luma';
 import { CRON_BUDGET_MS } from '../src/server/integrations/baserow/runtime';
 import { attemptClaim } from '../src/server/members/claims';
 import { updateProfile } from '../src/server/members/profile';
@@ -33,6 +36,8 @@ import {
   DAILY_CAP,
   HOOK_TIMEOUT_MS,
   MEMBER_DAILY_CAP,
+  MIN_HOOK_MS,
+  NORMAL_CALL_NEEDS_MS,
   RECENT_CALL_MS,
   REBUILD_STATE_KEY,
   requestRebuild,
@@ -213,6 +218,73 @@ describe('requestRebuild', () => {
       expect(await state()).toMatchObject({ at: null, count: 1 });
       expect(await ask(SECOND)).toEqual({ triggered: true });
     });
+
+    describe("inside a cron or webhook run's 35 seconds", () => {
+      /** A run's deadline with `left` ms to go, on a clock that stands still. */
+      const run = (left: number): Deadline => startDeadline(left, () => 0);
+      const askIn = (deadline: Deadline, options: RebuildOptions = {}, fetch: unknown = ok()) =>
+        requestRebuild(options, {
+          db: db as never,
+          fetch: fetch as never,
+          now: () => new Date(T0),
+          env,
+          deadline,
+        });
+
+      it("skips a normal request without the claim and the hook's 20 seconds left, claims nothing, and the next build carries it", async () => {
+        const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const fetch = ok();
+        const outcome = await askIn(run(NORMAL_CALL_NEEDS_MS - 1), {}, fetch);
+        expect(outcome).toEqual({ triggered: false, reason: 'skipped', detail: 'deadline' });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(logs).toHaveBeenCalledWith('[rebuild] normal: skipped (deadline)');
+        expect(websiteUpdate(outcome)).toBe('later');
+        // No state was written, so nothing is held back by it: not the next request, and not
+        // the nightly build, which reads the database the run already wrote.
+        expect(await state()).toBeUndefined();
+        expect(await ask(MINUTE)).toEqual({ triggered: true });
+        expect(await askIn(run(0), { nightly: true }, fetch)).toEqual({ triggered: true });
+        expect(fetch).toHaveBeenCalledOnce();
+      });
+
+      it('lets a normal request with that much left through, and it waits for the hook', async () => {
+        const { hook, asked } = slow(9_500);
+        const outcome = askIn(run(NORMAL_CALL_NEEDS_MS), {}, hook);
+        await asked;
+        await vi.advanceTimersByTimeAsync(9_500);
+        expect(await outcome).toEqual({ triggered: true });
+        expect(await state()).toMatchObject({ at: new Date(T0).toISOString(), count: 1 });
+      });
+
+      it('always makes the nightly call, and waits for the answer only as long as the run has left', async () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        for (const [left, waits] of [
+          [5_000, 5_000],
+          // Out of time: still sent, with the least wait that sends it.
+          [0, MIN_HOOK_MS],
+        ]) {
+          const { hook, asked, aborted } = slow();
+          const outcome = askIn(run(left), { nightly: true }, hook);
+          await asked;
+          expect(hook).toHaveBeenCalledOnce();
+          await vi.advanceTimersByTimeAsync(waits - 1);
+          expect(aborted(), `${left} ms left`).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await outcome).toMatchObject({ triggered: false, reason: 'unreachable' });
+        }
+        expect(errors).toHaveBeenCalledTimes(2);
+      });
+
+      it("never cuts a takedown: it gets the hook's full 20 seconds with the run out of time", async () => {
+        const { hook, asked, aborted } = slow(HOOK_TIMEOUT_MS - 1);
+        const outcome = askIn(run(0), { urgent: true }, hook);
+        await asked;
+        await vi.advanceTimersByTimeAsync(HOOK_TIMEOUT_MS - 1);
+        expect(aborted()).toBe(false);
+        expect(await outcome).toEqual({ triggered: true });
+        expect(await state()).toMatchObject({ urgentAt: new Date(T0).toISOString() });
+      });
+    });
   });
 
   // What this sum covers, and what it does not, is in the header of `src/server/rebuild.ts`.
@@ -227,6 +299,21 @@ describe('requestRebuild', () => {
         (CRON_BUDGET_MS + HOOK_TIMEOUT_MS) / 1000 + 5,
       );
     }
+  });
+
+  // The arithmetic behind `src/server/deadline.ts`.
+  it("a cron or webhook run's 35 seconds leave 5 of the cap, and hold its longest waits", () => {
+    for (const config of ['astro.config.mjs', 'admin/astro.config.mjs']) {
+      const code = readFileSync(config, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+      const [seconds] = [...code.matchAll(/\bmaxDuration:\s*(\d+)/g)].map((match) =>
+        Number(match[1]),
+      );
+      expect(RUN_BUDGET_MS / 1000 + 5, config).toBeLessThanOrEqual(seconds);
+    }
+    // The feed's own 20 seconds and the sync's writes after it.
+    expect(FETCH_TIMEOUT_MS + SYNC_WRITES_RESERVE_MS).toBeLessThanOrEqual(RUN_BUDGET_MS);
+    // The reconcile cron's queue slice, then a normal rebuild that still gets the hook's 20 seconds.
+    expect(CRON_BUDGET_MS + NORMAL_CALL_NEEDS_MS).toBeLessThanOrEqual(RUN_BUDGET_MS);
   });
 
   // Node quotes the whole address when it cannot parse it, and the address is the secret.
@@ -1093,7 +1180,9 @@ describe('who may ask for an urgent rebuild', () => {
     expect(read('src/pages/api/cron/rebuild.ts')).not.toMatch(
       /process\.env\.VERCEL_DEPLOY_HOOK_URL/,
     );
-    expect(read('src/pages/api/cron/rebuild.ts')).toContain('requestRebuild({ nightly: true })');
+    expect(read('src/pages/api/cron/rebuild.ts')).toContain(
+      'requestRebuild({ nightly: true }, { deadline })',
+    );
     // Nothing else calls a hook of its own.
     for (const file of all) {
       if (file === 'src/server/rebuild.ts') continue;

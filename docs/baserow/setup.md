@@ -315,12 +315,17 @@ that queued jobs waited for its sync.
 | Webhook dropped (Baserow's pending-call limit, retries exhausted) | The **daily** reconciliation (`/api/cron/baserow-reconcile`, 21:15 UTC), or *Reconcile now* in the admin. The current Vercel plan's crons are daily, so a dropped webhook can take **up to a day** to repair on its own. |
 | Moderator restricts a project | Immediately in Neon; off public pages after one rebuild, which is never held back: about 2 minutes on 1 Dec 2026. Baserow cannot override it. |
 
-Functions are capped at 40 s; the header of `src/server/rebuild.ts` has what
-that covers. The queue works to a budget, 8 s for a webhook and 12 s for
-cron/admin, set when the cap was 15 s and not changed. The budget is checked
-between jobs: it limits how many jobs a run starts, not how long a slow
-Baserow request inside one takes, and it does not cover the reconcile scan
-that runs before it. Jobs are leased for 60 s and retried
+Functions are capped at 40 s, and each run shares one 35 s deadline
+(`src/server/deadline.ts`), started when the webhook or cron handler began.
+The queue works to a budget, 8 s for a webhook and 12 s for cron/admin, set
+when the cap was 15 s and not changed. No Baserow request outlasts it: the
+client starts no attempt and sleeps no backoff past the slice's end, and cuts
+an attempt in flight there, so a job cut short is retried on a later run and
+a job not reached stays queued. The reconcile scan may use the run's deadline
+less 3 s for recording the run; a table it could not finish is incomplete, so
+nothing is inferred deleted from it. A rebuild the run asks for is skipped
+when the hook's 20 s no longer fit, and rides the next build, at the latest
+the nightly one (`docs/caching.md`). Jobs are leased for 60 s and retried
 with exponential backoff (30 s, 1 min, 2 min, … up to 30 min, 6 attempts);
 configuration errors (401/403/400, schema mismatch) are not retried — they
 show as *failed* until fixed and retried from the admin.
