@@ -285,7 +285,8 @@ WHERE "slug" = 'getting-started-with-claude'
 
 --> statement-breakpoint
 
--- Every after-image in place, or the migration is recorded as failed.
+-- Stop when a target that exists still has no description: the guards skipped it
+-- (an edited row does not count - it has copy of its own).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM "events" WHERE "slug" = 'agent-and-learn-workshop' AND "description" IS NULL) THEN
