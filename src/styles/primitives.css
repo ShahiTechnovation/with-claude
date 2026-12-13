@@ -29,6 +29,33 @@
   gap: var(--s-4);
 }
 
+@media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+  :root,
+  [data-theme] {
+    --glass-nav-rim:
+      linear-gradient(110deg, transparent 68%, rgb(var(--glow) / 0.48)), var(--glass-rim);
+  }
+
+  [data-glass-surface='nav'] {
+    --glass-rim: var(--glass-nav-rim);
+  }
+
+  .pcard,
+  [data-glass-surface='raised'] {
+    --glass-sheen: light-dark(rgb(var(--glow) / 0.34), rgb(var(--hot) / 0.21));
+    box-shadow:
+      inset 1px 1px 0 var(--glass-sheen),
+      inset 8px 20px 30px -16px var(--glass-sheen);
+  }
+}
+
+@media (forced-colors: active) {
+  [data-glass-surface='nav'] {
+    background: Canvas !important;
+    backdrop-filter: none !important;
+  }
+}
+
 /* =========================================================================
    TYPE — four serif levels over a sans grey sentence
    Serif never goes below 21px (the interior .t-h3); smaller is Sans 600 or Inter.
