@@ -114,7 +114,8 @@ A data migration also follows `0018`–`0020`:
 - A header that says **DATA ONLY**, where the values come from, and which test checks them.
 - A first `DO` block that `RAISE`s before any write when a precondition fails: a row owned by
   Baserow (`content_authority = 'baserow'`), the feed's own row (`source_id IS NOT NULL`), a slug
-  or link already held by another row.
+  or link already held by another row. A migration that mirrors a release packet skips rows owned
+  by another writer instead (see "Content release packets").
 - Rows targeted by slug or another stable identity, never by a text search. Every `UPDATE` is
   guarded on the old value, so a re-run, or a row someone has edited since, is left alone. Every
   `INSERT` uses `WHERE NOT EXISTS`.
@@ -249,7 +250,10 @@ The packet is rehearsed against a scratch PostgreSQL.
   pull request merges, with a restore point and a `db:status` check before.
 - The packet and the migration must agree. The migration's guards must treat the packet's result as
   already done, so that running the migration after the packet changes nothing and its final check
-  passes.
+  passes. A row the packet skips because another writer owns it (Baserow, the feed) must be skipped
+  by the migration too, not stop it: that stop clears only by taking the row back from its writer,
+  so until then the migration is never recorded and every later one waits behind it. 0021 shipped
+  with that stop and was revised before production recorded it.
 - The packet does not write `drizzle.__drizzle_migrations`. After the packet, run
   `npm run db:migrate` so the table records the migration. Until then `db:status` reports it
   pending, which is correct, because it is.
