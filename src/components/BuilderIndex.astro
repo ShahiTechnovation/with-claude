@@ -93,7 +93,7 @@ const remaining = entries.length - rows.length;
     {
       rows.map((entry) => (
         <li>
-          <a class="card" href={`/builders/${entry.builder.slug}/`}>
+          <a class="card" data-glass-surface="raised" href={`/builders/${entry.builder.slug}/`}>
             <span class:list={['portrait', { 'is-verified': entry.ambassador }]} aria-hidden="true">
               {entry.portrait ? (
                 <Image

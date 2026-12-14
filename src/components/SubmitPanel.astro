@@ -40,7 +40,12 @@ const panel = panels[formId as keyof typeof panels];
 if (!panel) throw new Error(`Unknown contribution panel: ${formId}`);
 ---
 
-<section class="submit" id={formId} aria-labelledby={showHead ? `${formId}-heading` : undefined}>
+<section
+  class="submit"
+  data-glass-surface="raised"
+  id={formId}
+  aria-labelledby={showHead ? `${formId}-heading` : undefined}
+>
   <div class="submit-copy">
     {
       showHead && (

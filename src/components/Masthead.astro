@@ -34,7 +34,12 @@ const nav = [
 ---
 
 <header class="masthead" data-masthead>
-  <div class="masthead-inner container" data-lens="lg-lens-nav" data-lens-scale="30">
+  <div
+    class="masthead-inner container"
+    data-glass-surface={/^\/me(?:\/|$)/.test(Astro.url.pathname) ? undefined : 'nav'}
+    data-lens="lg-lens-nav"
+    data-lens-scale="30"
+  >
     <a href={home} class="brand" aria-label={`${site.wordmark} — home`}>
       <Wordmark mark size="sm" />
     </a>
@@ -291,6 +296,32 @@ const nav = [
     .masthead-inner
     :global(:is(.icon-btn, .btn, .account-join):not(.menu-sheet *):hover) {
     background: rgb(20 20 19 / 0.09);
+  }
+
+  @media screen and (forced-colors: none) {
+    :global([data-theme='dark']) .masthead-inner[data-glass-surface='nav'] {
+      --sign-in-shade: rgb(20 20 19 / calc(0.38 * (1 - var(--bar-clear))));
+    }
+
+    :global([data-theme='dark'])
+      .masthead-inner[data-glass-surface='nav']
+      :global(.account-join:not(.menu-sheet *)) {
+      background-image: linear-gradient(var(--sign-in-shade), var(--sign-in-shade));
+    }
+
+    .masthead-inner[data-glass-surface='nav']
+      :global(
+        :is(
+            .brand,
+            .nav-links a,
+            .nav-actions > .icon-btn,
+            .account-join,
+            .account-link,
+            .menu > summary
+          ):not(.menu-sheet *):focus-visible
+      ) {
+      box-shadow: 0 0 0 7px var(--paper);
+    }
   }
 
   /* Solid where glass cannot be read: no backdrop-filter (the build drops the -webkit- prefix,
