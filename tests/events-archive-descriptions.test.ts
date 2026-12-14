@@ -430,17 +430,18 @@ describe('migration 0021 on production as it stood on 14 December 2026', () => {
       const status0 = compareMigrations(repositoryMigrations(), await applied());
       expect(status0.pending.map((m) => [m.tag, m.skipped])).toEqual([
         ['0021_events_archive_descriptions', false],
+        ['0022_events_luma_placeholder', false],
       ]);
 
       await migrate(base, { migrationsFolder: MIGRATIONS_FOLDER });
 
       const recorded = await applied();
-      expect(recorded).toHaveLength(22);
+      expect(recorded).toHaveLength(23);
       const files = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
-      expect(recorded.at(-1)!.hash).toBe(files[21]!.hash);
+      expect(recorded.slice(21).map((m) => m.hash)).toEqual([files[21]!.hash, files[22]!.hash]);
       const status1 = compareMigrations(repositoryMigrations(), recorded);
       expect(status1.inSync).toBe(true);
-      expect(status1.latest).toBe('0021_events_archive_descriptions');
+      expect(status1.latest).toBe('0022_events_luma_placeholder');
       expect(status1.applied.every((m) => m.note === undefined)).toBe(true);
       expect(await everything(prod)).toEqual(before);
 

@@ -11,12 +11,11 @@ import { describe, expect, it } from 'vitest';
 import { events } from '../src/data/events';
 import type { CommunityEvent } from '../src/data/types';
 import { displayEvent, eventAbout, feedDescription } from '../src/lib/event-display';
-import { parseIcs } from '../src/server/events/ics';
-import { normalizeLumaIcsEvent } from '../src/server/events/luma';
+import { parseIcs, text } from '../src/server/events/ics';
 
 const sample = parseIcs(readFileSync('luma-sample.ics', 'utf8'))
-  .events.map(normalizeLumaIcsEvent)
-  .flatMap((e) => (e?.description ? [e.description] : []));
+  .events.map((raw) => text(raw, 'DESCRIPTION'))
+  .flatMap((description) => (description ? [description] : []));
 
 const WRAPPER_WORDS =
   /Get up-to-date information at|Check event page for more details|Address:|Hosted by/;

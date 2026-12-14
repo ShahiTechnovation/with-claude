@@ -143,6 +143,41 @@ export function lumaHostFromDescription(description: string | undefined): string
   return match?.[1]?.trim() || undefined;
 }
 
+/**
+ * What the organiser wrote, without the block the feed wraps every description in.
+ *
+ * The block is `Get up-to-date information at: <url>`, an `Address:` paragraph and a
+ * `Hosted by <names>` line. The three functions above read it into the registration link, the
+ * address and the host; stored as the description, it became the event's About and its summary.
+ * The Claude Community feed sends nothing else (0 of 296 events on 14 December 2026, 0 of 317 in
+ * `luma-sample.ics`), so this is normally undefined. Anything else in the description is kept.
+ *
+ * Without the link line it is not the block, and the text is kept whole. The address and the host
+ * go only where Luma puts them: at the end, after anything written between, or straight after the
+ * link, before anything written after. An organiser might open a paragraph of their own that way.
+ */
+export function lumaTextFromDescription(description: string | undefined): string | undefined {
+  if (!description) return undefined;
+  const parts = description
+    .replace(/\r\n?/g, '\n')
+    .split(/\n[ \t]*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const at = parts.findIndex((part) =>
+    /^Get up-to-date information at:\s*https?:\/\/\S+$/.test(part),
+  );
+  if (at >= 0) {
+    parts.splice(at, 1);
+    const isAddress = (part = '') => /^Address:[ \t]*(?:\n|$)/.test(part);
+    const isHost = (part = '') => /^Hosted by [^\n]+$/.test(part);
+    const host = isHost(parts.at(-1)) && parts.pop() !== undefined;
+    const address = isAddress(parts.at(-1)) && parts.pop() !== undefined;
+    if (!address && isAddress(parts[at])) parts.splice(at, 1);
+    if (!host && isHost(parts[at])) parts.splice(at, 1);
+  }
+  return parts.join('\n\n') || undefined;
+}
+
 /** `ORGANIZER;CN="Xavier (최훈민)":MAILTO:…` → the display name. */
 function organizerName(event: IcsEvent): string | undefined {
   const cn = event.ORGANIZER?.params.CN;
@@ -194,7 +229,7 @@ export function normalizeLumaIcsEvent(event: IcsEvent): NormalizedEvent | null {
   return {
     externalId,
     title,
-    description,
+    description: lumaTextFromDescription(description),
     startsAt: start.date,
     endsAt: end?.date,
     dateOnly: start.dateOnly,
