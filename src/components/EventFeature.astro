@@ -9,12 +9,13 @@
  * the record uses everywhere). With no event, it says so and points to the Telegram.
  */
 import { Image } from 'astro:assets';
+import KitPlate from '@/components/KitPlate.astro';
 import { communityChannel } from '@/data';
 import type { RecordSelectors } from '@/data/selectors';
 import type { CommunityEvent } from '@/data/types';
 import { registrationLink } from '@/lib/attribution';
 import { formatDayLong, formatHours, isoDateTime, relativeDay } from '@/lib/datetime';
-import { eventPlate } from '@/lib/event-plate';
+import { eventPlate, kitPlateText } from '@/lib/event-plate';
 import { isRegistrationOpen, lifecycleLabel, lifecycleOf } from '@/lib/status';
 import { initials, listJoin } from '@/lib/words';
 
@@ -50,6 +51,8 @@ const chip =
       ? lifecycleLabel(lifecycle)
       : '';
 const city = event ? selectors.cityName(event.citySlug) : '';
+// No picture at all: the typographic kit plate takes the plate's place.
+const kit = event && !plate ? kitPlateText(event, city) : undefined;
 // Short names keep the lead on one line: prettier splits a long one after </time>, and Astro then
 // renders that line break as a space before the comma.
 const startsAt = event ? isoDateTime(event.date, event.startTime) : '';
@@ -80,33 +83,44 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
 {
   event ? (
     <div
-      class:list={['feature', !plate && 'no-plate']}
+      class:list={['feature', !plate && !kit && 'no-plate']}
       data-event-clock
       data-date={event.date}
       data-start={event.startTime}
       data-end={event.endTime}
       data-override={event.statusOverride}
     >
-      {plate && (
+      {(plate || kit) && (
         <figure class="feature-plate">
-          <Image
-            class="feature-amb"
-            src={plate}
-            alt=""
-            aria-hidden="true"
-            widths={[240]}
-            sizes="240px"
-            loading={priority ? 'eager' : 'lazy'}
-          />
-          <Image
-            class="feature-pl"
-            src={plate}
-            alt=""
-            widths={[440, 880]}
-            sizes="(min-width: 900px) 520px, min(440px, 100vw)"
-            loading={priority ? 'eager' : 'lazy'}
-            fetchpriority={priority ? 'high' : undefined}
-          />
+          {plate ? (
+            <>
+              <Image
+                class="feature-amb"
+                src={plate}
+                alt=""
+                aria-hidden="true"
+                widths={[240]}
+                sizes="240px"
+                loading={priority ? 'eager' : 'lazy'}
+              />
+              <Image
+                class="feature-pl"
+                src={plate}
+                alt=""
+                widths={[440, 880]}
+                sizes="(min-width: 900px) 520px, min(440px, 100vw)"
+                loading={priority ? 'eager' : 'lazy'}
+                fetchpriority={priority ? 'high' : undefined}
+              />
+            </>
+          ) : (
+            kit && (
+              <>
+                <span class="feature-amb is-kit" aria-hidden="true" />
+                <KitPlate class="feature-pl" city={kit.city} label={kit.label} />
+              </>
+            )
+          )}
           <figcaption class="feature-chip">
             <span class="feature-pulse" aria-hidden="true" />
             <span data-clock-chip>{chip}</span>
@@ -114,7 +128,7 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
         </figure>
       )}
       <div class="feature-copy">
-        {!plate && (
+        {!plate && !kit && (
           <p class="feature-chip">
             <span class="feature-pulse" aria-hidden="true" />
             <span data-clock-chip>{chip}</span>
@@ -236,6 +250,11 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
 
   :global([data-theme='light']) .feature-amb {
     opacity: 0.45;
+  }
+
+  /* The typographic plate is one clay field: its glow is that colour, not a blurred second copy. */
+  .feature-amb.is-kit {
+    background: var(--clay);
   }
 
   .feature-pl {

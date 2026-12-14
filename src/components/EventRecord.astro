@@ -3,13 +3,14 @@ import { Image } from 'astro:assets';
 import * as staticData from '@/data';
 import type { RecordSelectors } from '@/data/selectors';
 import type { CommunityEvent } from '@/data';
+import KitPlate from '@/components/KitPlate.astro';
 import { formatDayShort, isoDateTime } from '@/lib/datetime';
-import { eventPlate } from '@/lib/event-plate';
+import { eventPlate, kitPlateText } from '@/lib/event-plate';
 import { lifecycleLabel, lifecycleOf, lifecycleTone } from '@/lib/status';
 
 /**
- * Events as rows: the plate, the title, then the day and the city. An event with no plate
- * draws no tile; its row drops the plate column and the title starts at the row's edge.
+ * Events as rows: the plate, the title, then the day and the city. An event with no picture
+ * draws the typographic kit plate in the same tile.
  *
  * With no `events`, it is the whole record (upcoming and past, newest first) under one `h2` per
  * year; `exclude` drops the event the page already features. With `events`, it is a flat list in
@@ -35,10 +36,12 @@ const rows = list
   .filter((event) => event.slug !== exclude)
   .map((event) => {
     const lifecycle = lifecycleOf(event, now);
+    const plate = eventPlate(event);
     return {
       event,
       lifecycle,
-      plate: eventPlate(event),
+      plate,
+      kit: plate ? undefined : kitPlateText(event, data.cityName(event.citySlug)),
       year: event.date.slice(0, 4),
       // A flat list has no year headings, so each row carries its own year.
       meta: [
@@ -72,8 +75,8 @@ const groups: { year?: string; rows: Row[] }[] = events
       <ul class="erows spotlight">
         {group.rows.map((row) => (
           <li>
-            <a class:list={['erow', !row.plate && 'no-plate']} href={`/events/${row.event.slug}/`}>
-              {row.plate && (
+            <a class="erow" href={`/events/${row.event.slug}/`}>
+              {row.plate ? (
                 <Image
                   class="erow-plate"
                   src={row.plate}
@@ -82,6 +85,8 @@ const groups: { year?: string; rows: Row[] }[] = events
                   sizes="56px"
                   loading="lazy"
                 />
+              ) : (
+                row.kit && <KitPlate class="erow-plate" city={row.kit.city} label={row.kit.label} />
               )}
               <span class="erow-text">
                 <span class="erow-title">{row.event.title}</span>
@@ -164,10 +169,6 @@ const groups: { year?: string; rows: Row[] }[] = events
     transition: opacity var(--dur-1) var(--ease-out);
   }
 
-  .erow.no-plate {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
   .erow:hover::before {
     opacity: 1;
   }
@@ -214,16 +215,8 @@ const groups: { year?: string; rows: Row[] }[] = events
       row-gap: 6px;
     }
 
-    .erow.no-plate {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
     .erow-pip {
       grid-column: 2;
-    }
-
-    .erow.no-plate .erow-pip {
-      grid-column: 1;
     }
   }
 

@@ -13,6 +13,7 @@ const selectors = getStatic();
 import type { ImageMetadata } from 'astro';
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
+import KitPlate from '@/components/KitPlate.astro';
 import Section from '@/components/Section.astro';
 import ProjectGrid from '@/components/ProjectGrid.astro';
 import {
@@ -24,7 +25,8 @@ import {
   relativeDay,
   formatDateLong,
 } from '@/lib/datetime';
-import { eventPlate } from '@/lib/event-plate';
+import { eventPlate, kitPlateText } from '@/lib/event-plate';
+import { eventAbout } from '@/lib/event-display';
 import { agendaHeadingFor, writtenForEvent } from '@/lib/event-reading';
 import { cardProps } from '@/lib/project-display';
 import { listJoin } from '@/lib/words';
@@ -191,6 +193,9 @@ const crumbs = trail(
 // The head's one sentence. Short names keep the template line short, so prettier never breaks it
 // and Astro never renders that break as a space before a comma.
 const city = selectors.cityName(event.citySlug);
+// No picture at all: the head draws the typographic kit plate, and the share card stays the default.
+const kit = plate ? undefined : kitPlateText(event, city);
+const posterAlt = `Poster for ${event.title} in ${city}`;
 const cityHref = `/cities/${event.citySlug}/`;
 const startsAt = isoDateTime(event.date, event.startTime);
 const day = formatDayLong(event.date, true);
@@ -266,22 +271,24 @@ const written = writtenForEvent(event.slug, [
   breadcrumbs={crumbs}
   schema={schema}
   image={shareImage}
-  ogImageAlt={`Poster for ${event.title} in ${city}`}
+  ogImageAlt={plate ? posterAlt : undefined}
 >
-  <header class:list={['event-head', { 'has-plate': plate }]}>
+  <header class:list={['event-head', { 'has-plate': plate || kit }]}>
     <i class="sunrise is-corner" aria-hidden="true"></i>
     <div class="container event-head-inner">
       {
-        plate && (
+        plate ? (
           <Image
             class="event-plate"
             src={plate}
-            alt={`Poster for ${event.title} in ${city}`}
+            alt={posterAlt}
             widths={[360, 720]}
             sizes="(min-width: 900px) 360px, min(360px, 100vw)"
             loading="eager"
             decoding="async"
           />
+        ) : (
+          kit && <KitPlate class="event-plate" city={kit.city} label={kit.label} alt={posterAlt} />
         )
       }
       {
@@ -355,7 +362,7 @@ const written = writtenForEvent(event.slug, [
     <section id="about" class="part" aria-labelledby="about-heading">
       <div class="event-body">
         <h2 id="about-heading" class="event-h2">About</h2>
-        <p class="event-text">{event.description ?? event.summary}</p>
+        <p class="event-text">{eventAbout(event, city)}</p>
         {
           event.agenda && event.agenda.length > 0 && (
             <>

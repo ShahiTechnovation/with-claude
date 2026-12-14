@@ -1,0 +1,226 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/**
+ * The typographic kit plate: what an event shows when it has no cover, no plate of its own and no
+ * kit plate for its city and kind (src/lib/event-plate.ts). The same family as the kit plates in
+ * src/assets/plates/: a clay tile, "CLAUDE COMMUNITY" in caps on an arc, the city in the display
+ * serif, the kind in caps under it, with no illustration. Inline SVG, so it scales to any box and
+ * is never a share image.
+ *
+ * Decorative unless `alt` is given: then it is one image with that name, as the raster would be.
+ * Other attributes (the caller's class) land on the <svg>.
+ */
+interface Props extends Omit<HTMLAttributes<'svg'>, 'class'> {
+  city: string;
+  /** The kind's type line ("Workshop"); none prints no line. */
+  label?: string;
+  alt?: string;
+  class?: string;
+}
+
+const { city, label, alt, class: className, ...rest } = Astro.props;
+
+// Advance widths in em, measured in Chrome from the site's own faces: Anthropic Sans Display 600
+// (the caps) and Anthropic Serif Display 300 (the city). They size and place the text; textLength
+// then holds each line to that width, so a fallback face cannot push it off the tile.
+const SANS: Record<string, number> = {
+  A: 0.779,
+  B: 0.666,
+  C: 0.801,
+  D: 0.748,
+  E: 0.647,
+  G: 0.822,
+  H: 0.772,
+  I: 0.258,
+  K: 0.707,
+  L: 0.587,
+  M: 0.991,
+  N: 0.801,
+  O: 0.855,
+  P: 0.634,
+  R: 0.716,
+  S: 0.622,
+  T: 0.642,
+  U: 0.724,
+  W: 1.101,
+  Y: 0.701,
+  ' ': 0.19,
+  '-': 0.33,
+};
+const SERIF: Record<string, number> = {
+  a: 0.526,
+  b: 0.598,
+  c: 0.49,
+  d: 0.608,
+  e: 0.511,
+  f: 0.329,
+  g: 0.556,
+  h: 0.622,
+  i: 0.272,
+  j: 0.241,
+  k: 0.553,
+  l: 0.272,
+  m: 0.922,
+  n: 0.622,
+  o: 0.567,
+  p: 0.608,
+  q: 0.582,
+  r: 0.378,
+  s: 0.44,
+  t: 0.324,
+  u: 0.617,
+  v: 0.593,
+  w: 0.825,
+  x: 0.593,
+  y: 0.563,
+  z: 0.468,
+  A: 0.818,
+  B: 0.647,
+  C: 0.769,
+  D: 0.797,
+  E: 0.66,
+  F: 0.62,
+  G: 0.815,
+  H: 0.845,
+  I: 0.295,
+  J: 0.505,
+  K: 0.715,
+  L: 0.635,
+  M: 0.965,
+  N: 0.858,
+  O: 0.845,
+  P: 0.605,
+  Q: 0.845,
+  R: 0.75,
+  S: 0.575,
+  T: 0.705,
+  U: 0.767,
+  V: 0.818,
+  W: 1.095,
+  X: 0.813,
+  Y: 0.725,
+  Z: 0.652,
+  ' ': 0.16,
+  '-': 0.33,
+};
+const em = (table: Record<string, number>, text: string, other: number) =>
+  [...text].reduce((sum, ch) => sum + (table[ch] ?? other), 0);
+
+// The tile is 800 units, as the raster plates are 800px.
+const CX = 400;
+const ARC = { cy: 470, r: 290, size: 56, track: 6 };
+const CITY = { y: 532, max: 164, width: 540 };
+const LABEL = { y: 646, size: 44, track: 11, width: 600 };
+
+// "CLAUDE COMMUNITY" round the top of a circle, one glyph at a time (no textPath, so no id to
+// repeat when a page draws several plates), centred on the top.
+const arcText = 'CLAUDE COMMUNITY';
+const advances = [...arcText].map((ch) => (SANS[ch] ?? 0.72) * ARC.size);
+const arcLength = advances.reduce((a, b) => a + b, 0) + ARC.track * (advances.length - 1);
+let along = -arcLength / 2;
+const glyphs = [...arcText].map((ch, i) => {
+  const mid = along + advances[i] / 2;
+  along += advances[i] + ARC.track;
+  const angle = mid / ARC.r - Math.PI / 2;
+  const x = CX + ARC.r * Math.cos(angle);
+  const y = ARC.cy + ARC.r * Math.sin(angle);
+  const fix = (n: number) => Math.round(n * 10) / 10;
+  return { ch, x: fix(x), y: fix(y), rotate: fix((angle * 180) / Math.PI + 90) };
+});
+
+const cityEm = em(SERIF, city, 0.6);
+const citySize = Math.min(CITY.max, CITY.width / cityEm);
+const cityLength = Math.round(cityEm * citySize);
+
+const caps = label?.toUpperCase();
+const labelLength = caps
+  ? Math.min(
+      LABEL.width,
+      Math.round(em(SANS, caps, 0.72) * LABEL.size + LABEL.track * (caps.length - 1)),
+    )
+  : 0;
+
+const a11y = alt
+  ? { role: 'img' as const, 'aria-label': alt }
+  : { 'aria-hidden': 'true' as const, focusable: 'false' as const };
+---
+
+<svg
+  class:list={['kitplate', className]}
+  viewBox="0 0 800 800"
+  width="800"
+  height="800"
+  {...a11y}
+  {...rest}
+>
+  <rect class="kitplate-ground" width="800" height="800"></rect>
+  <g class="kitplate-caps" font-size={ARC.size}>
+    {
+      glyphs.map((g) => (
+        <text x={g.x} y={g.y} transform={`rotate(${g.rotate} ${g.x} ${g.y})`}>
+          {g.ch}
+        </text>
+      ))
+    }
+  </g>
+  <text
+    class="kitplate-city"
+    x={CX}
+    y={CITY.y}
+    font-size={Math.round(citySize)}
+    textLength={cityLength}
+    lengthAdjust="spacing"
+  >
+    {city}
+  </text>
+  {
+    caps && (
+      <text
+        class="kitplate-caps"
+        x={CX}
+        y={LABEL.y}
+        font-size={LABEL.size}
+        textLength={labelLength}
+        lengthAdjust="spacing"
+      >
+        {caps}
+      </text>
+    )
+  }
+</svg>
+
+<style>
+  .kitplate {
+    display: block;
+    overflow: hidden;
+    text-rendering: geometricPrecision;
+  }
+
+  .kitplate-ground {
+    fill: var(--clay);
+  }
+
+  .kitplate text {
+    text-anchor: middle;
+  }
+
+  .kitplate-caps {
+    fill: #faf9f5;
+    font-family: var(--font-title);
+    font-weight: 600;
+  }
+
+  .kitplate-city {
+    fill: var(--btn-ink);
+    font-family: var(--font-display);
+    font-weight: 300;
+  }
+
+  @media print {
+    .kitplate {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+  }
+</style>

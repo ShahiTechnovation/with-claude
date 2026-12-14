@@ -128,11 +128,13 @@ describe('the event pages', () => {
     expect(sort).toContain('a.date.localeCompare(b.date)');
   });
 
-  it('an event row with no plate draws no empty tile and drops the plate column', () => {
+  it('an event row with no plate draws no empty tile: the typographic kit plate fills it', () => {
     const record = readFileSync('src/components/EventRecord.astro', 'utf8');
     expect(record).not.toMatch(/<span class="erow-plate"/);
-    expect(record).toContain("class:list={['erow', !row.plate && 'no-plate']}");
-    expect(record).toMatch(/\.erow\.no-plate \{\s*grid-template-columns: minmax\(0, 1fr\) auto;/);
+    expect(record).toMatch(
+      /\{row\.plate \? \(\s*<Image\s+class="erow-plate"[\s\S]*?\) : \(\s*row\.kit && <KitPlate class="erow-plate" /,
+    );
+    expect(record).toContain('kit: plate ? undefined : kitPlateText(event,');
   });
 });
 
