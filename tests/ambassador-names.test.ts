@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ambassadorNames } from '../src/data/ambassador-names';
@@ -13,7 +13,8 @@ const sourceFiles = ['src', 'db', 'scripts', 'admin'].flatMap((root) =>
   (readdirSync(root, { recursive: true }) as string[])
     .filter((f) => !f.split(/[\\/]/).includes('node_modules'))
     .filter((f) => /\.(astro|ts|tsx|js|mjs|cjs)$/.test(f))
-    .map((f) => join(root, f)),
+    .map((f) => join(root, f))
+    .filter((f) => statSync(f).isFile()),
 );
 
 describe('the India ambassador names list', () => {
