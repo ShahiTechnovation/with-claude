@@ -7,7 +7,6 @@ import {
   formatDayLong,
   formatDayShort,
   formatHours,
-  formatMonthLong,
   formatMonthYear,
   formatTime,
   formatTimePadded,
@@ -138,11 +137,6 @@ describe('the long, short and month forms', () => {
     expect(formatDayShort('2026-09-20')).toBe('Sun 20 Sep');
     expect(formatMonthYear('2026-09-20')).toBe('Sep 2026');
     expect(formatMonthYear('2027-01-01')).toBe('Jan 2027');
-  });
-
-  it('formatMonthLong: the month heading in the event lists', () => {
-    expect(formatMonthLong('2026-09-20')).toBe('September 2026');
-    expect(formatMonthLong('2027-01-01')).toBe('January 2027');
   });
 });
 

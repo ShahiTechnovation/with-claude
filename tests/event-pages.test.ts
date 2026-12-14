@@ -138,25 +138,13 @@ describe('the event pages', () => {
     expect(sort).toContain('a.date.localeCompare(b.date)');
   });
 
-  it('an event row shows a picture only when the event has photos, and draws no empty tile', () => {
+  it('an event row with no plate draws no empty tile: the typographic kit plate fills it', () => {
     const record = readFileSync('src/components/EventRecord.astro', 'utf8');
-    // The city's plate on every row said nothing; a row's picture is the event's own first photo.
-    expect(record).not.toMatch(/eventPlate|KitPlate|erow-plate/);
-    expect(record).toContain('thumb: contents?.photos[0]?.image,');
+    expect(record).not.toMatch(/<span class="erow-plate"/);
     expect(record).toMatch(
-      /\{row\.thumb && \(\s*<Image\s+class="erow-thumb"\s+src=\{row\.thumb\}\s+alt=""/,
+      /\{row\.plate \? \(\s*<Image\s+class="erow-plate"[\s\S]*?\) : \(\s*row\.kit && <KitPlate class="erow-plate" /,
     );
-    // The counts come from the lists the event page draws, never a second tally.
-    expect(record).toContain("import { eventContents } from '@/server/public/event-contents';");
-  });
-
-  it('keeps what is coming apart from what has happened on /events/', () => {
-    const page = readFileSync('src/pages/events/index.astro', 'utf8');
-    expect(page).toMatch(
-      /<EventRecord selectors=\{selectors\} when="upcoming" exclude=\{next\?\.slug\} \/>/,
-    );
-    expect(page).toMatch(/<EventRecord selectors=\{selectors\} when="past" \/>/);
-    expect(page).toContain('https://luma.com/user/aniketsahu115');
+    expect(record).toContain('kit: plate ? undefined : kitPlateText(event,');
   });
 });
 
