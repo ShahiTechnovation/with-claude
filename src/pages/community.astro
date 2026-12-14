@@ -3,7 +3,7 @@ import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
 import Participation from '@/components/Participation.astro';
-import { faq, partners, publicAmbassadors, site } from '@/data';
+import { ambassadorBySlug, faq, partners, publicAmbassadors, site } from '@/data';
 import { ambassadorNames } from '@/data/ambassador-names';
 import { trail } from '@/lib/seo';
 
@@ -48,12 +48,12 @@ const entities = [
  * The names in "Ambassadors in India": the curated list first, linked where a
  * published record exists, then any published record the list does not name.
  */
-const recordBySlug = new Map(publicAmbassadors.map((ambassador) => [ambassador.slug, ambassador]));
 const listedSlugs = new Set(ambassadorNames.map((listed) => listed.recordSlug));
 const indiaAmbassadors = [
   ...ambassadorNames.map((listed) => ({
     name: listed.name,
-    slug: listed.recordSlug && recordBySlug.has(listed.recordSlug) ? listed.recordSlug : undefined,
+    slug:
+      listed.recordSlug && ambassadorBySlug.has(listed.recordSlug) ? listed.recordSlug : undefined,
   })),
   ...publicAmbassadors
     .filter((ambassador) => !listedSlugs.has(ambassador.slug))
