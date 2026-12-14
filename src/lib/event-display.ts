@@ -80,6 +80,83 @@ export function stripCityPrefix(title: string, cityName: string | undefined): st
  */
 export const keepDash = (title: string): string => title.replace(/ ([-–—]) /g, '\u00a0$1 ');
 
+/**
+ * What kind of event it is, for its poster and its stand-in About: its format, except that a
+ * title naming a build day is one, whatever format the feed filed it under.
+ */
+export function eventKind(event: { format: string; title: string }): string {
+  return /\bbuild[\s-]*day\b/i.test(event.title) ? 'build-day' : event.format;
+}
+
+const KIND_LABELS: Record<string, string> = {
+  workshop: 'Workshop',
+  meetup: 'Meetup',
+  'impact-lab': 'Impact Lab',
+  'build-day': 'Build Day',
+  conversation: 'Conversation',
+  hackathon: 'Hackathon',
+  campus: 'Campus Event',
+  demo: 'Demo',
+};
+
+/** The kind as a poster's type line ("Impact Lab"); none for `other` or an unknown format. */
+export function kindLabel(kind: string): string | undefined {
+  return Object.hasOwn(KIND_LABELS, kind) ? KIND_LABELS[kind] : undefined;
+}
+
+const KIND_NOUNS: Record<string, string> = {
+  workshop: 'workshop',
+  meetup: 'meetup',
+  'impact-lab': 'Impact Lab',
+  'build-day': 'build day',
+  conversation: 'conversation',
+  hackathon: 'hackathon',
+  campus: 'campus event',
+  demo: 'demo',
+};
+
+/** The kind inside a sentence ("a Claude Community build day"); `event` when there is no better word. */
+export function kindNoun(kind: string): string {
+  return Object.hasOwn(KIND_NOUNS, kind) ? KIND_NOUNS[kind] : 'event';
+}
+
+/** The line Luma's ICS feed opens every description with. */
+const LUMA_LINK_LINE =
+  /^Get up-to-date information at:\s*https?:\/\/(?:www\.)?(?:luma\.com|lu\.ma)\/\S*$/i;
+
+const isLumaLinkLine = (line: string | undefined): boolean =>
+  LUMA_LINK_LINE.test(line?.trim() ?? '');
+
+const isAddressBlock = (block: string | undefined): boolean => /^Address:/i.test(block ?? '');
+
+const isHostedByLine = (block: string | undefined): boolean =>
+  /^Hosted by \S[^\n]*$/.test(block ?? '');
+
+/**
+ * The organiser's own words inside a Luma feed description, without the wrapper the feed puts
+ * around them: the opening "Get up-to-date information at: <link>" line, the `Address:` block
+ * and a "Hosted by …" line. Undefined when the wrapper is all there is.
+ *
+ * Only a text that OPENS with the link line is a wrapper; any other text, hand-written or not,
+ * is returned exactly as it came.
+ */
+export function feedDescription(text: string | undefined): string | undefined {
+  if (!text) return text;
+  const lines = text.replace(/\r\n?/g, '\n').trimStart().split('\n');
+  if (!isLumaLinkLine(lines[0])) return text;
+
+  const blocks = lines
+    .slice(1)
+    .join('\n')
+    .split(/\n[ \t]*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  if (isAddressBlock(blocks[0])) blocks.shift();
+  if (isHostedByLine(blocks[0])) blocks.shift();
+  if (isHostedByLine(blocks.at(-1))) blocks.pop();
+  return blocks.join('\n\n') || undefined;
+}
+
 /** The event as the public record shows it. The same object when it is already clean. */
 export function displayEvent(event: CommunityEvent, cityName: string | undefined): CommunityEvent {
   const title = keepDash(stripCityPrefix(event.title, cityName));
@@ -96,6 +173,31 @@ export function displayEvent(event: CommunityEvent, cityName: string | undefined
       ? { ...event.venue, name: cityName ?? PRIVATE_VENUE_NAME, private: true }
       : event.venue,
   };
+}
+
+const sameText = (a: string, b: string) => cityKey(a) === cityKey(b);
+
+/**
+ * The event page's About text. The description, with Luma's wrapper stripped (`feedDescription`);
+ * with nothing left, the summary, unless it is the wrapper's link line or only repeats the title
+ * (what the sync stores when the feed has no text); else a sentence built only from the record's
+ * own facts: "A Claude Community workshop in Bhopal."
+ */
+export function eventAbout(event: CommunityEvent, cityName: string): string {
+  const description = feedDescription(event.description);
+  if (description?.trim()) return description;
+
+  const summary = event.summary?.trim() ?? '';
+  const repeatsTitle =
+    sameText(summary, event.title) ||
+    sameText(
+      keepDash(stripCityPrefix(summary, cityName)),
+      keepDash(stripCityPrefix(event.title, cityName)),
+    );
+  if (summary && !isLumaLinkLine(summary) && !repeatsTitle) return event.summary;
+
+  const noun = kindNoun(eventKind(event));
+  return `A Claude Community ${noun}${cityName ? ` in ${cityName}` : ''}.`;
 }
 
 /**
