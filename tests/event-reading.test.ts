@@ -440,11 +440,18 @@ describe('the event pages’ reading links', () => {
 
   it('reads the Written up list through the typed source, not an inline map', () => {
     const source = page();
+    // Since batch 037 the page takes the list from `eventContents`, which builds it here.
+    const helper = readFileSync('src/server/public/event-contents.ts', 'utf8');
+    expect(source).toContain("import { agendaHeadingFor } from '@/lib/event-reading';");
     expect(source).toContain(
-      "import { agendaHeadingFor, writtenForEvent } from '@/lib/event-reading';",
+      'const { photos, projects: built, written } = eventContents(event, selectors);',
     );
-    expect(source).toContain('const written = writtenForEvent(event.slug, [');
+    expect(helper).toContain(
+      "import { writtenForEvent, type WrittenEntry } from '../../lib/event-reading';",
+    );
+    expect(helper).toContain('const written: WrittenEntry[] = writtenForEvent(event.slug, [');
     expect(source).not.toContain('organiserRecaps');
+    expect(helper).not.toContain('organiserRecaps');
     expect(source).toContain('Written up');
   });
 });

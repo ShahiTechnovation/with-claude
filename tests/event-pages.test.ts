@@ -23,7 +23,14 @@ describe('the event pages', () => {
     expect(page).toContain(
       'return publicPaths().events.map(({ slug }) => ({ params: { slug } }));',
     );
-    expect(page).toContain('const built = eventProjects(event.id);');
+    // The page reads its projects, photos and write-ups from one helper (batch 037), which reads
+    // the projects from the snapshot's directory.
+    expect(page).toContain(
+      'const { photos, projects: built, written } = eventContents(event, selectors);',
+    );
+    expect(readFileSync('src/server/public/event-contents.ts', 'utf8')).toContain(
+      'const projects = directory().events[event.id] ?? { items: [], total: 0 };',
+    );
     expect(page).not.toMatch(
       /projectsFailed|logReadFailure|privateCache|publicCache|Astro\.(request|response|rewrite)/,
     );
@@ -74,10 +81,13 @@ describe('the event pages', () => {
   /** One photo row without its file (applied before the deploy, or a file since dropped) is not a 500. */
   it('leaves out a photo whose file is missing, and logs it, instead of failing the page', () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
+    // Since batch 037 the guard lives in the helper the page reads its photos from.
+    const helper = readFileSync('src/server/public/event-contents.ts', 'utf8');
     expect(page).not.toContain('requireAsset');
-    expect(page).toMatch(/const photos = \(event\.photos \?\? \[\]\)\.flatMap\(\(photo\) => \{/);
-    expect(page).toContain('const image = asset(photo.src);');
-    expect(page).toContain(
+    expect(helper).not.toContain('requireAsset');
+    expect(helper).toMatch(/const photos = \(event\.photos \?\? \[\]\)\.flatMap\(\(photo\) => \{/);
+    expect(helper).toContain('const image = asset(photo.src);');
+    expect(helper).toContain(
       '`[event ${event.slug}] photo ${photo.src} is in the database but not in src/assets; left out`',
     );
     // The template renders that list, never the raw rows.
@@ -290,5 +300,140 @@ describe('the event clock', () => {
     );
     expect(script).toContain("import { relativeDay } from '@/lib/datetime';");
     expect(page).not.toContain('data-event-end');
+  });
+});
+
+/**
+ * Batch 037: a held room's head says what it has to show ("26 photos · 61 projects · 2 write-ups"),
+ * each count a link to its section, and the counts come from the same lists the sections draw.
+ */
+describe("an event's contents, and the line that counts them", () => {
+  const template = () => {
+    const page = readFileSync('src/pages/events/[slug].astro', 'utf8').replace(/\r\n/g, '\n');
+    return page.slice(page.indexOf('\n---\n', 3), page.indexOf('<style>'));
+  };
+
+  afterEach(async () => {
+    const { __setDirectory } = await import('../src/data/dataset');
+    __setDirectory(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('counts the photos with a file, the directory total and the deduplicated write-ups', async () => {
+    const { getStatic } = await import('../src/data');
+    const { __setDirectory, EMPTY_DIRECTORY } = await import('../src/data/dataset');
+    const { eventContents } = await import('../src/server/public/event-contents');
+    const { eventProjects } = await import('../src/server/public/pages');
+    const { writtenForEvent } = await import('../src/lib/event-reading');
+    const event = getStatic().events.find((e) => e.slug === 'claude-code-impact-lab-october')!;
+    __setDirectory({ ...EMPTY_DIRECTORY, events: { [event.id]: { items: [], total: 61 } } });
+
+    const contents = eventContents(event);
+    expect(contents.photos.map((p) => p.src)).toEqual((event.photos ?? []).map((p) => p.src));
+    expect(contents.photos.length).toBeGreaterThan(0);
+    expect(contents.photos.every((p) => Boolean(p.image))).toBe(true);
+    // The same entry the page and its directory filter read, so the count and the cards agree.
+    expect(contents.projects).toEqual(eventProjects(event.id));
+    expect(contents.projects.total).toBe(61);
+    // "Written up" is the reading list plus stories, use cases and guides, one per destination.
+    expect(contents.written.length).toBeGreaterThan(0);
+    expect(contents.written.slice(0, writtenForEvent(event.slug).length)).toEqual(
+      writtenForEvent(event.slug),
+    );
+    expect(new Set(contents.written.map((w) => w.href)).size).toBe(contents.written.length);
+  });
+
+  it('leaves a photo without a file out of the list and the count, and logs it', async () => {
+    const { getStatic } = await import('../src/data');
+    const { eventContents } = await import('../src/server/public/event-contents');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const event = getStatic().events.find((e) => e.slug === 'claude-code-impact-lab-october')!;
+    const kept = (event.photos ?? []).length;
+    const withGap = {
+      ...event,
+      photos: [...(event.photos ?? []), { src: 'events/no-such-file.jpg', alt: 'Gone' }],
+    } as CommunityEvent;
+
+    expect(eventContents(withGap).photos).toHaveLength(kept);
+    expect(error).toHaveBeenCalledWith(
+      '[event claude-code-impact-lab-october] photo events/no-such-file.jpg is in the database but not in src/assets; left out',
+    );
+  });
+
+  it('an event with nothing to show has empty lists, and no directory entry means no projects', async () => {
+    const { getStatic } = await import('../src/data');
+    const { eventContents } = await import('../src/server/public/event-contents');
+    const event = getStatic().events.find((e) => !(e.photos ?? []).length)!;
+    const contents = eventContents({ ...event, slug: 'no-such-event' } as CommunityEvent);
+    expect(contents.photos).toEqual([]);
+    expect(contents.projects).toEqual({ items: [], total: 0 });
+    expect(contents.written).toEqual([]);
+  });
+
+  it('the page reads its lists from that helper, never from the raw rows', () => {
+    const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
+    expect(page).toContain("import { eventContents } from '@/server/public/event-contents';");
+    expect(page).toContain(
+      'const { photos, projects: built, written } = eventContents(event, selectors);',
+    );
+    expect(page).not.toMatch(/writtenForEvent\(|storiesForEvent|useCasesForEvent|guidesForEvent/);
+    expect(template()).not.toContain('event.photos');
+  });
+
+  it('counts only for a held room, in page order, skipping zeros, each count linking to its section', () => {
+    const page = readFileSync('src/pages/events/[slug].astro', 'utf8').replace(/\r\n/g, '\n');
+    const counts = /const contents = isPast\s*\?\s*\[([\s\S]*?)\]\s*\.filter[\s\S]*?:\s*\[\];/.exec(
+      page,
+    );
+    expect(counts, 'the count line is built only when the room is past').not.toBeNull();
+    const items = [
+      ...counts![1]!.matchAll(
+        /(\S+) > 0 && \{ href: '(#\w+)', label: plural\(\1, '([\w-]+)'\) \}/g,
+      ),
+    ].map((m) => [m[1], m[2], m[3]]);
+    expect(items).toEqual([
+      ['photos.length', '#photos', 'photo'],
+      ['built.total', '#projects', 'project'],
+      ['written.length', '#written', 'write-up'],
+    ]);
+    // Each target is a section the page renders.
+    for (const id of ['photos', 'projects', 'written']) expect(template()).toContain(`id="${id}"`);
+  });
+
+  it('draws the count line under the lead, as plain links in a labelled nav, before Register', () => {
+    const t = template();
+    const nav = t.indexOf('<nav class="event-contents" aria-label="In this event">');
+    expect(nav).toBeGreaterThan(-1);
+    expect(t).toMatch(/contents\.length > 0 && \(\s*<nav class="event-contents"/);
+    expect(t.slice(nav, t.indexOf('</nav>', nav))).toMatch(
+      /<a href=\{item\.href\}>\{item\.label\}<\/a>/,
+    );
+    expect(nav).toBeLessThan(t.indexOf('data-clock-register'));
+    expect(nav).toBeLessThan(t.indexOf('<Section id="details">'));
+  });
+
+  it('orders the page: About, Written up, Hosted by; then Projects built here; then Photos; then Before/After', () => {
+    const t = template();
+    const at = (marker: string) => {
+      const i = t.indexOf(marker);
+      expect(i, marker).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [
+      at('<Section id="details">'),
+      at('<section id="about"'),
+      at('<section id="projects" class="part"'), // "Build something here?" when none yet
+      at('<section id="written"'),
+      at('<section id="hosts"'),
+      at('<Section id="projects" tone="sunk"'), // Projects built here
+      at('<section id="photos"'),
+      at('<div id="around"'),
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Written up and Hosted by sit in the details band, ahead of the projects band.
+    const detailsEnd = t.indexOf('</Section>', at('<Section id="details">'));
+    expect(at('<section id="written"')).toBeLessThan(detailsEnd);
+    expect(at('<section id="hosts"')).toBeLessThan(detailsEnd);
+    expect(t.match(/id="written"/g)).toHaveLength(1);
   });
 });
