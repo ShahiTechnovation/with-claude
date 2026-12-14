@@ -14,4 +14,11 @@
  * naming the holder and the date. Removing a key only stops NEW backups being
  * readable by it; older ones stay encrypted to it until retention drops them.
  */
-export const BACKUP_RECIPIENTS: readonly string[] = [];
+export const BACKUP_RECIPIENTS: readonly string[] = [
+  // Vishal, key id 30ca709bdc09be7c, generated 2026-12-14.
+  [
+    '-----BEGIN PUBLIC KEY-----',
+    'MCowBQYDK2VuAyEAn81QdNI59jgqN3heei5M1V2N34287HVqD9QmkkcomUw=',
+    '-----END PUBLIC KEY-----',
+  ].join('\n'),
+];
