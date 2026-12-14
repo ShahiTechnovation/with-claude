@@ -8,9 +8,17 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+/**
+ * `src/data/ambassador-names.ts` cites Anthropic's ambassador list as the source that confirms
+ * each name. The URL is provenance and is never rendered; tests/ambassador-names.test.ts holds
+ * the page to that.
+ */
+const PROVENANCE_ONLY = join('src', 'data', 'ambassador-names.ts');
+
 const files = (readdirSync('src', { recursive: true }) as string[])
   .filter((f) => /\.(astro|ts|tsx|js|mjs)$/.test(f))
-  .map((f) => join('src', f));
+  .map((f) => join('src', f))
+  .filter((f) => f !== PROVENANCE_ONLY);
 
 describe('the Ambassador apply links', () => {
   it('are gone from every source file', () => {
