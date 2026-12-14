@@ -7,18 +7,21 @@ import { asset } from '@/lib/images';
 import { initials, plural } from '@/lib/words';
 
 /**
- * BUILDERS — the open index, as cards (three, two, one columns).
+ * BUILDERS — the open index, as rows parted by hairlines (two columns from
+ * 900px, one below).
  *
- * Each card: portrait or initials, the name, role and city, and the counts
+ * Each row: portrait or initials, the name, role and city, and the counts
  * that are above zero. The one hierarchy that matters is verification: an
- * Ambassador carries the only filled chip on the site. The last card is
- * "Add yourself".
+ * Ambassador carries the only filled chip on the site. The last row is
+ * "Add yourself", unless the page already offers that (`invite={false}`).
  */
 interface Props {
   limit?: number;
   citySlug?: string;
   showHead?: boolean;
   heading?: string;
+  /** The closing "Add yourself" row. Off where the page has its own. */
+  invite?: boolean;
   builders?: Builder[];
   selectors?: RecordSelectors;
 }
@@ -28,6 +31,7 @@ const {
   citySlug,
   showHead = true,
   heading = 'Who’s building',
+  invite = true,
   builders,
   selectors,
 } = Astro.props;
@@ -93,14 +97,14 @@ const remaining = entries.length - rows.length;
     {
       rows.map((entry) => (
         <li>
-          <a class="card" data-glass-surface="raised" href={`/builders/${entry.builder.slug}/`}>
+          <a class="person" href={`/builders/${entry.builder.slug}/`}>
             <span class:list={['portrait', { 'is-verified': entry.ambassador }]} aria-hidden="true">
               {entry.portrait ? (
                 <Image
                   src={entry.portrait}
                   alt=""
                   widths={[96, 192]}
-                  sizes="56px"
+                  sizes="48px"
                   loading="lazy"
                   decoding="async"
                 />
@@ -140,14 +144,20 @@ const remaining = entries.length - rows.length;
       ))
     }
 
-    <li>
-      <a class="card card-open" href="/me/profile/edit/">
-        <span class="portrait" aria-hidden="true">+</span>
-        <span class="body">
-          <span class="name t-title">Add yourself</span>
-        </span>
-      </a>
-    </li>
+    {
+      invite && (
+        <li>
+          <a class="person person-open" href="/me/profile/edit/">
+            <span class="portrait" aria-hidden="true">
+              +
+            </span>
+            <span class="body">
+              <span class="name t-title">Add yourself</span>
+            </span>
+          </a>
+        </li>
+      )
+    }
   </ul>
 
   {
@@ -161,77 +171,58 @@ const remaining = entries.length - rows.length;
 </div>
 
 <style>
-  /* --- Cards: three, two, one columns -------------------------------------- */
+  /* --- Rows: two columns from 900px, one below -------------------------- */
   .roster {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    column-gap: 40px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  @media (min-width: 700px) {
+  @media (min-width: 900px) {
     .roster {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 20px;
     }
   }
 
-  @media (min-width: 1100px) {
-    .roster {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
+  /* Each row has only its top hairline: the next section's rule closes the list (Section.astro). */
   .roster > li {
     display: grid;
+    border-top: 1px solid var(--rule);
   }
 
-  .card {
+  .person {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr);
-    align-content: start;
+    grid-template-columns: 48px minmax(0, 1fr);
     align-items: center;
-    gap: 14px 18px;
-    padding: 22px 24px 20px;
-    background: var(--paper-raised);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-md);
+    gap: 6px 16px;
+    padding-block: 16px;
     color: var(--ink);
     text-decoration: none;
-    transition: border-color 0.35s;
-  }
-
-  .card:hover {
-    border-color: var(--rule-strong);
-  }
-
-  .card:focus-visible {
-    border-radius: var(--radius-md);
   }
 
   .portrait {
     display: grid;
     place-items: center;
-    width: 56px;
-    height: 56px;
+    width: 48px;
+    height: 48px;
     overflow: hidden;
     border-radius: 50%;
     background: var(--paper-raised-2);
     border: 1px solid var(--rule-strong);
     color: var(--ink);
     font-family: var(--font-title);
-    font-size: var(--t-ui);
+    font-size: var(--t-small);
     font-weight: 600;
   }
 
-  /* An Ambassador's initials sit on clay, as in the mockup's people list. */
+  /* An Ambassador's initials sit on clay. */
   .portrait.is-verified {
     background: var(--clay);
     border-color: transparent;
     color: var(--btn-ink);
-    box-shadow: var(--glow-tile);
   }
 
   .portrait :global(img) {
@@ -246,8 +237,11 @@ const remaining = entries.length - rows.length;
     min-width: 0;
   }
 
-  .card:hover .name {
-    color: var(--clay-deep);
+  .person:hover .name {
+    text-decoration: underline;
+    text-decoration-color: var(--clay);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
   }
 
   .where {
@@ -260,12 +254,20 @@ const remaining = entries.length - rows.length;
     content: ' · ';
   }
 
+  /* The chip and counts sit under the name at every width, so a long role never has to share
+     its line with them. */
   .foot {
-    grid-column: 1 / -1;
+    grid-column: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px 16px;
+    gap: 8px 14px;
+  }
+
+  /* A label, not a control: no touch-sized pill in a list row. */
+  .foot .chip {
+    min-height: 30px;
+    padding-inline: 12px;
   }
 
   .counts {
@@ -276,42 +278,19 @@ const remaining = entries.length - rows.length;
     font-size: var(--t-small);
   }
 
-  /* --- The last card: add yourself ----------------------------------------- */
-  .card-open {
+  /* --- The last row: add yourself --------------------------------------- */
+  .person-open .portrait {
     background: transparent;
     border-style: dashed;
-    border-color: var(--rule-strong);
-  }
-
-  .card-open .portrait {
-    background: var(--clay-tint);
-    border-color: transparent;
     color: var(--clay-deep);
     font-size: var(--t-title);
   }
 
-  .card-open .name {
+  .person-open .name {
     color: var(--clay-deep);
-  }
-
-  .card-open:hover {
-    border-color: var(--clay-deep);
   }
 
   .index-more {
     margin-top: var(--s-6);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .card {
-      transition:
-        border-color 0.35s,
-        transform 0.6s var(--ease-cine),
-        opacity var(--dur-2) var(--ease-out);
-    }
-
-    .card:hover {
-      transform: translateY(-3px);
-    }
   }
 </style>

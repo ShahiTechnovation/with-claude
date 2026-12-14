@@ -56,4 +56,27 @@ describe('the builders index', () => {
     const index = readFileSync('src/components/BuilderIndex.astro', 'utf8');
     expect(index).toMatch(/src=\{entry\.remotePortrait\}\s+alt=""\s+width="56"\s+height="56"/);
   });
+
+  // Batch 035: one way to add yourself on /builders/, and the lists drop the glass sheen.
+  it('offers one "Add yourself" on /builders/: the intro button, not a roster row or a panel', () => {
+    const page = readFileSync('src/pages/builders/index.astro', 'utf8');
+    expect(page).toContain("action={{ href: '/me/profile/edit/', label: 'Add yourself' }}");
+    expect(page).toMatch(/<BuilderIndex[^>]*\binvite=\{false\}/);
+    expect(page).not.toMatch(/SubmitPanel/);
+    // City pages still close the roster with the row.
+    const index = readFileSync('src/components/BuilderIndex.astro', 'utf8');
+    expect(index).toContain('invite = true,');
+    expect(index).toMatch(/\{\s*invite && \(/);
+  });
+
+  it('puts no glass sheen on project entries, roster rows or the home builder block', () => {
+    const primitives = readFileSync('src/styles/primitives.css', 'utf8');
+    expect(primitives).not.toMatch(/\.pcard/);
+    for (const file of [
+      'src/components/BuilderIndex.astro',
+      'src/components/home/MadeWith.astro',
+    ]) {
+      expect(readFileSync(file, 'utf8'), file).not.toContain('data-glass-surface');
+    }
+  });
 });

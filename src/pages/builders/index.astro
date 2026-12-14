@@ -4,7 +4,6 @@ import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
 import BuilderIndex from '@/components/BuilderIndex.astro';
-import SubmitPanel from '@/components/SubmitPanel.astro';
 import StoryStrip from '@/components/StoryStrip.astro';
 import { getStatic } from '@/data';
 
@@ -36,11 +35,12 @@ const liveBuilders = selectors.publicBuilders;
   </PageIntro>
 
   <Section id="roster" labelledby="builders-heading">
-    <BuilderIndex heading="All builders" builders={liveBuilders} selectors={selectors} />
-  </Section>
-
-  <Section id="add" tone="sunk" labelledby="contribute-heading">
-    <SubmitPanel formId="contribute" />
+    <BuilderIndex
+      heading="All builders"
+      builders={liveBuilders}
+      selectors={selectors}
+      invite={false}
+    />
   </Section>
 
   <Section id="rooms" bleed labelledby="stories-heading">

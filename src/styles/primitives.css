@@ -40,7 +40,6 @@
     --glass-rim: var(--glass-nav-rim);
   }
 
-  .pcard,
   [data-glass-surface='raised'] {
     --glass-sheen: light-dark(rgb(var(--glow) / 0.34), rgb(var(--hot) / 0.21));
     box-shadow:
