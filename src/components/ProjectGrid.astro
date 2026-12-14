@@ -32,7 +32,7 @@ const card = (p: CardProps) => ({ ...p, ...(level ? { level } : {}) });
 {
   rest.length > 0 && (
     <details class="more">
-      <summary class="btn">
+      <summary>
         <span class="more-show">
           {more}
           {moreTail && <span class="more-tail">{moreTail}</span>}
@@ -59,10 +59,7 @@ const card = (p: CardProps) => ({ ...p, ...(level ? { level } : {}) });
     .pgrid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 20px;
-    }
-
-    .pgrid > :global(.pcard) {
-      min-height: 236px;
+      column-gap: 40px;
     }
   }
 
@@ -76,18 +73,51 @@ const card = (p: CardProps) => ({ ...p, ...(level ? { level } : {}) });
     margin-top: 20px;
   }
 
+  /* A quiet text control under the list, not a full-width button. */
   .more summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 44px;
     list-style: none;
     cursor: pointer;
-    width: 100%;
+    font-family: var(--font-title);
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--ink-2);
     /* A long event name wraps instead of pushing the page sideways on a phone. */
     white-space: normal;
-    text-align: center;
-    padding-block: 12px;
   }
 
   .more summary::-webkit-details-marker {
     display: none;
+  }
+
+  .more summary::after {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  .more[open] summary::after {
+    transform: translateY(2px) rotate(225deg);
+  }
+
+  .more summary:hover {
+    color: var(--ink);
+  }
+
+  .more summary:hover .more-show,
+  .more summary:hover .more-hide {
+    text-decoration: underline;
+    text-decoration-color: var(--clay);
+    text-underline-offset: 0.22em;
   }
 
   .more[open] summary {

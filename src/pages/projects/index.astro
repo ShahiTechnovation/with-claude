@@ -144,6 +144,15 @@ const description =
                   data-dir-q
                 />
               </label>
+              <label class="dir-type">
+                <span class="visually-hidden">Type of project</span>
+                <select name="category" data-dir-category>
+                  <option value="">All types</option>
+                  {facets.categories.map((f) => (
+                    <option value={f.value}>{`${categoryLabel(f.value)} (${f.count})`}</option>
+                  ))}
+                </select>
+              </label>
               <fieldset class="dir-events">
                 <legend class="visually-hidden">Built at</legend>
                 <label class="chip dir-pill">
@@ -173,15 +182,6 @@ const description =
                   </label>
                 ))}
               </fieldset>
-              <label class="dir-type">
-                <span class="visually-hidden">Type of project</span>
-                <select name="category" data-dir-category>
-                  <option value="">All types</option>
-                  {facets.categories.map((f) => (
-                    <option value={f.value}>{`${categoryLabel(f.value)} (${f.count})`}</option>
-                  ))}
-                </select>
-              </label>
             </form>
           </div>
 

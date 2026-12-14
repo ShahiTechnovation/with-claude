@@ -95,9 +95,10 @@ const arrow = 'M4 10h11m-4.5-4.5L15 10l-4.5 4.5';
     gap: 14px;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
-    /* Bleed from the content box to the viewport edge. */
+    /* Bleed from the content box to the viewport edge. The block padding holds a card's
+       focus ring, drawn outside it. */
     margin-inline: calc(-1 * var(--edge));
-    padding: 4px var(--edge) 6px;
+    padding: 10px var(--edge);
     scroll-padding-inline: var(--edge);
   }
 

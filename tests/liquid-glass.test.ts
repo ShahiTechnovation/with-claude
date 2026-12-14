@@ -432,8 +432,7 @@ describe('the hooks the script and the styles share', () => {
       for (const d of reads(name))
         expect(mine(d), `${name} read outside its element: ${d.decl}`).toBe(true);
     }
-    // The light under the pointer reads --mx and --my in the element's own rule. (ProjectCard.astro
-    // sets and reads the same two names for its own card light.)
+    // The light under the pointer reads --mx and --my in the element's own rule.
     expect(
       decls.some((d) => mine(d) && d.decl.includes('var(--mx') && d.decl.includes('var(--my')),
     ).toBe(true);

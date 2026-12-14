@@ -72,7 +72,7 @@ const builders = selectors.publicBuilders
 
 {
   builders.length > 0 && (
-    <div class="index-panel" data-glass-surface="raised">
+    <div class="index-panel">
       <div class="index-copy">
         <h3 class="t-h3">Building with Claude in India?</h3>
         <p class="meta">Anyone can add themselves.</p>
@@ -101,15 +101,13 @@ const builders = selectors.publicBuilders
 }
 
 <style>
+  /* The open builder index: on the page ground under one rule, not a panel. */
   .index-panel {
     display: grid;
-    gap: clamp(32px, 5vw, 80px);
+    gap: clamp(28px, 5vw, 80px);
     margin-top: clamp(48px, 5vw, 72px);
-    padding: clamp(28px, 3.4vw, 48px);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-lg);
-    background:
-      linear-gradient(135deg, rgb(var(--glow) / 0.1), transparent 55%), var(--paper-raised);
+    padding-top: clamp(28px, 3.4vw, 48px);
+    border-top: 1px solid var(--rule-strong);
   }
 
   @media (min-width: 900px) {
@@ -120,7 +118,7 @@ const builders = selectors.publicBuilders
 
   .index-copy {
     display: grid;
-    align-content: center;
+    align-content: start;
     justify-items: start;
     gap: 16px;
   }
@@ -160,7 +158,7 @@ const builders = selectors.publicBuilders
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, #f0a080, #c6613f);
+    background: var(--clay);
     color: var(--btn-ink);
     font-family: var(--font-title);
     font-size: var(--t-small);

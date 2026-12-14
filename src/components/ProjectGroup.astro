@@ -38,8 +38,8 @@ const cardLevel = level === 'h2' ? 'h3' : 'h4';
           class="group-plate"
           src={plate}
           alt=""
-          widths={[88, 176]}
-          sizes="88px"
+          widths={[56, 112]}
+          sizes="56px"
           loading="lazy"
         />
       )
@@ -76,16 +76,16 @@ const cardLevel = level === 'h2' ? 'h3' : 'h4';
 </section>
 
 <style>
-  /* Groups that follow each other are parted by a hairline. */
+  /* Groups that follow each other are parted by space and a firmer rule than the entries'. */
   .group + .group {
-    margin-top: clamp(32px, 2.8vw, 40px);
+    margin-top: clamp(48px, 5vw, 72px);
     padding-top: clamp(32px, 2.8vw, 40px);
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--rule-strong);
   }
 
   .group-head {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     align-items: center;
     gap: 16px;
     margin-bottom: 24px;
@@ -96,16 +96,15 @@ const cardLevel = level === 'h2' ? 'h3' : 'h4';
   }
 
   .group-plate {
-    width: 64px;
-    height: 64px;
-    border-radius: 12px;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-xs);
     object-fit: cover;
-    box-shadow: var(--glow-tile);
   }
 
   .group-title {
     display: grid;
-    gap: 10px;
+    gap: 6px;
   }
 
   .group-title :is(h2, h3) {
@@ -133,9 +132,8 @@ const cardLevel = level === 'h2' ? 'h3' : 'h4';
     }
 
     .group-plate {
-      width: 88px;
-      height: 88px;
-      border-radius: 16px;
+      width: 56px;
+      height: 56px;
     }
 
     .group-link {

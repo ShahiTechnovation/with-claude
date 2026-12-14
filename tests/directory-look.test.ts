@@ -131,31 +131,28 @@ describe('the directory look', () => {
     expect(css).not.toMatch(/--font-display/);
   });
 
-  it('the toolbar is sticky only from 1100px, on the header ground, and anchors land below both bars', () => {
-    const wide = css.slice(css.indexOf('@media (min-width: 1100px)'));
-    expect(rule('.dir-bar')).not.toMatch(/position:\s*sticky/);
-    const bar = wide.match(/\.dir-bar \{([^}]*)\}/)?.[1] ?? '';
-    expect(bar).toContain('position: sticky');
-    expect(bar).toContain('top: var(--nav-h)');
-    expect(bar).toContain('height: var(--dir-tools-h)');
-    // The sweep raises --nav-bg's alpha for AA; the toolbar must follow the token.
-    expect(bar).toContain('background: var(--nav-bg)');
-    // The root's scroll-padding stays over the header only: stretched over the toolbar, a
-    // focused search box or pill counts as hidden and Chrome scrolls the page to it. The bar's
-    // controls sit inside the padding; what lies below (cards and anchors) clears the bar.
+  // Batch 035: one sticky row could not hold every event's name at 1440px without cutting
+  // some, so the toolbar scrolls with the page as two rows and nothing reserves room for it.
+  it('the toolbar scrolls with the page, and no offset is left over for a bar that is gone', () => {
+    expect(css).not.toMatch(/position:\s*sticky|backdrop-filter|mask-image/);
+    expect(css).not.toMatch(/--dir-stuck|--dir-tools-h/);
+    // The root's scroll-padding stays the header's alone.
     expect(css).not.toMatch(/scroll-padding-top/);
-    expect(wide).toMatch(/:root:has\(\[data-directory\]\) \{\s*--dir-stuck: var\(--dir-tools-h\);/);
-    expect(wide).toMatch(/\.dir-bar \* \{\s*scroll-margin-top: -1rem;/);
-    expect(wide).toMatch(
-      /\.dir-bar ~ \*,\s*\.dir-bar ~ \* \* \{\s*scroll-margin-top: var\(--dir-stuck\);/,
-    );
-    expect(read('src/components/ProjectCard.astro')).toContain(
-      'scroll-margin-top: calc(40px + var(--dir-stuck, 0px));',
-    );
-    expect(css).toMatch(/:root:has\(\[data-directory\]\) \{\s*--dir-tools-h: 74px;/);
+    const card = read('src/components/ProjectCard.astro');
+    expect(card).not.toMatch(/--dir-stuck/);
+    expect(card).toContain('scroll-margin-top: 40px;');
   });
 
-  it('the submit band’s title is the h2 token, the size SubmitPanel’s title has on /builders/', () => {
+  it('from 700px the event pills wrap rather than scroll, so every event name shows whole', () => {
+    const wide = css.slice(css.indexOf('@media (min-width: 700px) {\n  .dir-tools'));
+    const events = wide.match(/\.dir-events \{([^}]*)\}/)?.[1] ?? '';
+    expect(events).toContain('flex-wrap: wrap');
+    expect(events).toContain('overflow: visible');
+    // The ring still has its 5px of room either side.
+    expect(events).toMatch(/margin-inline: -5px;\s*padding-inline: 5px;/);
+  });
+
+  it('the submit band’s title is the h2 token, the size SubmitPanel’s title has elsewhere', () => {
     // It was a clamp of its own (22 to 36px), smaller than the title of the same band on /builders/.
     expect(rule('.dir-submit-title')).toMatch(/font-size:\s*var\(--t-h2\);/);
     expect(read('src/components/SubmitPanel.astro')).toMatch(
