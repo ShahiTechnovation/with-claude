@@ -4,6 +4,7 @@ import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
 import Participation from '@/components/Participation.astro';
 import { faq, partners, publicAmbassadors, site } from '@/data';
+import { ambassadorNames } from '@/data/ambassador-names';
 import { trail } from '@/lib/seo';
 
 const faqSchema = [
@@ -41,6 +42,22 @@ const entities = [
     who: 'People who live there',
     granted: 'Registered by anyone',
   },
+];
+
+/**
+ * The names in "Ambassadors in India": the curated list first, linked where a
+ * published record exists, then any published record the list does not name.
+ */
+const recordBySlug = new Map(publicAmbassadors.map((ambassador) => [ambassador.slug, ambassador]));
+const listedSlugs = new Set(ambassadorNames.map((listed) => listed.recordSlug));
+const indiaAmbassadors = [
+  ...ambassadorNames.map((listed) => ({
+    name: listed.name,
+    slug: listed.recordSlug && recordBySlug.has(listed.recordSlug) ? listed.recordSlug : undefined,
+  })),
+  ...publicAmbassadors
+    .filter((ambassador) => !listedSlugs.has(ambassador.slug))
+    .map((ambassador) => ({ name: ambassador.name, slug: ambassador.slug })),
 ];
 ---
 
@@ -103,13 +120,17 @@ const entities = [
       <div class="amb-side">
         <h3 class="amb-side-head">Ambassadors in India</h3>
         {
-          publicAmbassadors.length > 0 ? (
+          indiaAmbassadors.length > 0 ? (
             <ul class="amb-list">
-              {publicAmbassadors.map((ambassador) => (
+              {indiaAmbassadors.map((ambassador) => (
                 <li>
-                  <a class="amb-name t-title" href={`/ambassadors/${ambassador.slug}/`}>
-                    {ambassador.name}
-                  </a>
+                  {ambassador.slug ? (
+                    <a class="amb-name t-title" href={`/ambassadors/${ambassador.slug}/`}>
+                      {ambassador.name}
+                    </a>
+                  ) : (
+                    <span class="amb-name t-title">{ambassador.name}</span>
+                  )}
                 </li>
               ))}
             </ul>
