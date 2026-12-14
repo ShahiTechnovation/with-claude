@@ -224,6 +224,10 @@ const photoClass = (i: number) => ({
 const photoSizes = (i: number) => {
   const c = photoClass(i);
   if (c['is-lead']) return '(min-width: 1421px) 1296px, 92vw';
+  // Alone on the last two-column row, it spans that row below 1000px.
+  if (c['is-last-odd'] && c['is-half'])
+    return '(min-width: 1421px) 638px, (min-width: 1000px) 46vw, 92vw';
+  if (c['is-last-odd']) return '(min-width: 1421px) 419px, (min-width: 1000px) 30vw, 92vw';
   if (c['is-half'] || n === 2) return '(min-width: 1421px) 638px, (min-width: 700px) 46vw, 92vw';
   return '(min-width: 1421px) 419px, (min-width: 1000px) 30vw, (min-width: 700px) 46vw, 92vw';
 };
@@ -398,6 +402,28 @@ const contents = isPast
         </section>
 
         {
+          written.length > 0 && (
+            <section id="written" class="part" aria-labelledby="written-heading">
+              <div class="event-body">
+                <h2 id="written-heading" class="event-h2">
+                  Written up
+                </h2>
+                <ul class="event-list">
+                  {written.map((item) => (
+                    <li>
+                      <a class="event-item" href={item.href}>
+                        {item.title}
+                      </a>
+                      {item.sub && <span class="event-sub">{item.sub}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )
+        }
+
+        {
           isPast && built.total === 0 && (
             <section id="projects" class="part" aria-labelledby="projects-heading">
               <div class="event-body">
@@ -417,28 +443,6 @@ const contents = isPast
                     />
                   </svg>
                 </a>
-              </div>
-            </section>
-          )
-        }
-
-        {
-          written.length > 0 && (
-            <section id="written" class="part" aria-labelledby="written-heading">
-              <div class="event-body">
-                <h2 id="written-heading" class="event-h2">
-                  Written up
-                </h2>
-                <ul class="event-list">
-                  {written.map((item) => (
-                    <li>
-                      <a class="event-item" href={item.href}>
-                        {item.title}
-                      </a>
-                      {item.sub && <span class="event-sub">{item.sub}</span>}
-                    </li>
-                  ))}
-                </ul>
               </div>
             </section>
           )
@@ -557,7 +561,11 @@ const contents = isPast
                       src={photo.image}
                       alt={photo.alt}
                       style={photoStyle(photo.image, photo.src)}
-                      widths={photoClass(i)['is-lead'] ? [640, 1280, 1600] : [400, 800, 1280]}
+                      widths={
+                        photoClass(i)['is-lead'] || photoClass(i)['is-last-odd']
+                          ? [640, 1280, 1600]
+                          : [400, 800, 1280]
+                      }
                       sizes={photoSizes(i)}
                       loading="lazy"
                       decoding="async"
@@ -769,6 +777,11 @@ const contents = isPast
      heading, not a display one. */
   .event-details .event-h2 {
     font-size: var(--t-h3);
+  }
+
+  /* Under an h3-sized heading, its sub-headings step down to the small sans heading. */
+  .event-details .event-h3 {
+    font-size: var(--t-small);
   }
 
   .event-aside {
