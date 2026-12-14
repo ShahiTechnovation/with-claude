@@ -73,8 +73,10 @@ describe('the photograph files', () => {
   });
 
   // In both October rooms the last plate is the one shown widest: 21:9 on /gallery/ (10 Oct's 7
-  // plates at three columns, 11 Oct's 26 at two) and 2:1 on the 11 Oct event page (an even count).
-  // Each keeps every face in that crop, so a reorder would bring the cut faces back.
+  // plates at three columns, 11 Oct's 26 at two) and full width on the 11 Oct event page (an even
+  // count). That plate now shows at its own ratio clamped to [4/3, 2] instead of a fixed 2:1,
+  // which only widens the frame; each still keeps every face, so a reorder would bring the cut
+  // faces back.
   it('closes the October rooms with the plates whose faces survive the wide tile', () => {
     const last = (slug: string) =>
       record.events.find((event) => event.slug === slug)?.photos?.at(-1)?.src;

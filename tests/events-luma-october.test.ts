@@ -138,6 +138,21 @@ afterAll(async () => {
   await db?.$close();
 });
 
+/** Migration 0021 (archive descriptions) is data-only; the record is compared after it too. */
+function statements0021(): string[] {
+  return readFileSync(
+    join(process.cwd(), 'db/migrations/0021_events_archive_descriptions.sql'),
+    'utf8',
+  )
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+async function run0021() {
+  for (const s of statements0021()) await db.execute(sql.raw(s));
+}
+
 describe('migration 0018: the Luma October corrections', () => {
   it('brings the old rows to the record, adds the three events, and is a no-op the second time', async () => {
     await resetToOld();
@@ -151,6 +166,7 @@ describe('migration 0018: the Luma October corrections', () => {
     await run0018();
     expect(await snapshot()).toEqual(once);
 
+    await run0021();
     const fromDb = (await loadRecordSet(db as never)).events.map(visible).sort(bySlug);
     const fromTs = tsRecordSet().events.map(visible).sort(bySlug);
     expect(fromDb).toEqual(fromTs);

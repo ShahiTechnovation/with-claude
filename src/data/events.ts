@@ -45,6 +45,8 @@ export const events: CommunityEvent[] = [
     endTime: '19:00',
     venue: { name: 'Bhopal', private: true },
     summary: 'Where it all started — demos and a Q&A with an Anthropic team member.',
+    description:
+      'Aniket Sahu’s recap lists Anthropic’s approach to AI, developer productivity use cases, agent-based workflows and live prompt-design demos, plus an interactive Q&A.',
     registrationUrl: 'https://luma.com/hphplrbx',
     free: true,
     coverImage: 'covers/cover-vol01.jpg',
@@ -73,6 +75,7 @@ export const events: CommunityEvent[] = [
     endTime: '19:00',
     venue: { name: 'Aanarchy', address: 'Bhopal' },
     summary: 'Developers and AI enthusiasts showing each other what they had built.',
+    description: 'This meetup marked the launch of the Claude Community in Bhopal.',
     registrationUrl: 'https://luma.com/claude-18gk',
     free: true,
     coverImage: 'covers/cover-vol02.jpg',
@@ -109,6 +112,8 @@ export const events: CommunityEvent[] = [
     endTime: '20:00',
     venue: { name: 'Sheryians HQ', address: 'Bhopal' },
     summary: 'Small-group talks on building with AI in 2026.',
+    description:
+      'The group discussed how AI was changing work, learning and creative practice, and the opportunities and challenges facing people building with AI in 2026.',
     registrationUrl: 'https://luma.com/claude-w1nu',
     free: true,
     coverImage: 'covers/cover-vol03.jpg',
@@ -146,6 +151,8 @@ export const events: CommunityEvent[] = [
     endTime: '20:30',
     venue: { name: 'BIBA', address: 'Bhopal' },
     summary: 'Hands-on intro to Claude.ai, Claude Code, the API and MCP.',
+    description:
+      'This introductory workshop covered Claude.ai, Claude Code, the Anthropic API and the Model Context Protocol (MCP). Live demonstrations showed how to build with Claude Code, and Aayushi Jain shared how she uses it to build products.',
     registrationUrl: 'https://luma.com/claude-9g93',
     free: true,
     coverImage: 'covers/cover-vol04.jpg',
@@ -178,6 +185,8 @@ export const events: CommunityEvent[] = [
     endTime: '20:30',
     venue: { name: 'RICR — Raj Institute of Coding & Robotics', address: 'Bhopal' },
     summary: 'A deeper Claude Code session, run by Aniket Sahu and Vishal Kumar.',
+    description:
+      'Aniket Sahu and Vishal Kumar ran this workshop on building and debugging applications with Claude Code. Aviraj Khare demonstrated how to take a lightweight AI agent from a plan to a working prototype.',
     registrationUrl: 'https://luma.com/claude-7myk',
     free: true,
     coverImage: 'covers/cover-vol05.jpg',
@@ -211,6 +220,8 @@ export const events: CommunityEvent[] = [
     endTime: '19:30',
     venue: { name: 'BIBA', address: 'Bhopal' },
     summary: 'Advanced workflows, larger codebases, live coding.',
+    description:
+      'This follow-up workshop was planned around advanced Claude Code workflows, including working with larger codebases and live coding. The organizer’s recap highlights project demos that showed how people were using Claude and Claude Code in their development work.',
     registrationUrl: 'https://luma.com/claude-jy40',
     free: true,
     coverImage: 'covers/cover-vol06.jpg',
@@ -247,6 +258,8 @@ export const events: CommunityEvent[] = [
     endTime: '20:00',
     venue: { name: 'Walkover', address: 'Indore' },
     summary: 'The first Claude community room in Indore.',
+    description:
+      'The meetup at Walkover launched the Claude Community in Indore. Aniket Sahu’s recap describes conversations about how people were experimenting with AI and using it in their work.',
     registrationUrl: 'https://luma.com/claude-t91n',
     free: true,
   },
@@ -263,6 +276,8 @@ export const events: CommunityEvent[] = [
     endTime: '20:30',
     venue: { name: 'Farzi Cafe', address: 'Bhopal' },
     summary: 'An evening on what Claude changes for people running a business.',
+    description:
+      'The meetup focused on how businesses were using Claude in everyday work, from automating repetitive tasks and researching information to supporting decisions and improving customer experience.',
     registrationUrl: 'https://luma.com/claude-ssrl',
     free: true,
     photos: [
@@ -294,6 +309,8 @@ export const events: CommunityEvent[] = [
     endTime: '18:00',
     venue: { name: 'PaPaPet head office', address: 'Bhopal' },
     summary: 'The first full-day build day: how could AI make Bhopal better?',
+    description:
+      'The August Impact Lab asked how AI could help solve problems in Bhopal. Teams used Claude and Claude Code to prototype ideas for waterlogging, mobility and public services. BhojNav, the winning prototype, detected flooded stretches from roadside camera footage and used those hazards to suggest detours.',
     registrationUrl: 'https://luma.com/claude-af61',
     statusOverride: 'sold-out',
     free: true,
@@ -365,6 +382,8 @@ export const events: CommunityEvent[] = [
     endTime: '16:20',
     venue: { name: 'Bhopal', private: true },
     summary: 'Idea to prototype with Claude, for college builders.',
+    description:
+      'A hands-on workshop for college builders covered Claude and Claude Code, from exploring AI workflows to trying out ideas. Aviraj Khare demonstrated how an AI agent can automate tasks in a browser.',
     registrationUrl: 'https://luma.com/claude-j2dr',
     free: true,
     coverImage: 'covers/cover-vol08.jpg',
@@ -401,7 +420,7 @@ export const events: CommunityEvent[] = [
     },
     summary: 'A tour of the Claude ecosystem, then a guided build with Claude Code.',
     description:
-      'A free hands-on workshop: a tour of Claude.ai, Claude Code, the Anthropic API and MCP, then a guided build of a small project with Claude Code.',
+      'The announced agenda introduced Claude.ai, Claude Code, the Anthropic API and the Model Context Protocol (MCP). It also listed best practices for AI-assisted development, a guided build of a small project with Claude Code, and a Q&A.',
     registrationUrl: 'https://luma.com/claude-hj87',
     free: true,
     agenda: [
@@ -423,6 +442,8 @@ export const events: CommunityEvent[] = [
     endTime: '15:00',
     venue: { name: 'Paytm', address: 'Noida' },
     summary: 'The first Claude community room in Delhi.',
+    description:
+      'The meetup at Paytm in Noida had a published agenda of practical ways to use Claude, including live Claude and Claude Code demonstrations and prompt engineering examples.',
     registrationUrl: 'https://luma.com/claude-44tv',
     free: true,
   },
@@ -441,7 +462,7 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Bhopal', private: true },
     summary: 'One question, no demos: what does AI mean for the future of building startups?',
     description:
-      'A small, focused evening for founders and builders around one question. The room picks a real problem worth solving — and the Impact Lab builds the answer.',
+      'The September Claude Conversation explored how AI might affect careers, education, accessibility and everyday life. Those questions informed the challenges teams took on at the follow-on Impact Lab.',
     registrationUrl: 'https://luma.com/claude-6khk',
     free: true,
     photos: [
@@ -479,7 +500,7 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Bhopal', private: true },
     summary: 'A full day building on the problem Saturday’s Conversation picks.',
     description:
-      'Teams take the problem that came out of the Claude Conversation, prototype a solution with Claude, test it, and demo by evening.',
+      'Teams built Claude prototypes around problems discussed at the September Claude Conversation. The winning project, Digi संरक्षक AI, was designed to help people spot warning signs in suspicious messages, screenshots, apps or calls and decide what to do next.',
     registrationUrl: 'https://luma.com/claude-r61u',
     free: true,
     photos: [
@@ -529,6 +550,8 @@ export const events: CommunityEvent[] = [
     endTime: '18:30',
     venue: { name: 'Bhopal', private: true },
     summary: 'A full day building with Claude Code and Fable 5.1.',
+    description:
+      'Participants built projects in a day at Bhopal’s September Claude Code Build Day with Fable 5.1. The Origin Guild’s recap describes builders debugging their projects minutes before the deadline.',
     registrationUrl: 'https://luma.com/claude-z01j',
     free: true,
     photos: [
@@ -638,6 +661,8 @@ export const events: CommunityEvent[] = [
     endTime: '17:00',
     venue: { name: 'Bhopal', private: true },
     summary: 'Workshop on building and learning with AI agents.',
+    description:
+      'The workshop explored how AI agents use tools and memory. In a live build-along, Laksh Sadhwani demonstrated AI Launch Scout, a Claude Managed Agent that checks primary sources for new AI launches and writes a short brief. The slides and example code are linked below.',
     registrationUrl: 'https://luma.com/claude-8le5',
     free: true,
   },
@@ -677,6 +702,8 @@ export const events: CommunityEvent[] = [
     endTime: '19:00',
     venue: { name: 'Bhopal', private: true },
     summary: 'Hands-on integration workshop, expert session and Impact Lab orientation.',
+    description:
+      'This workshop was the first day of Bhopal’s two-day Claude Community programme. The published agenda covered adding the partner platform’s inference API to applications built with Claude and Claude Code, an expert Q&A, and an orientation for the next day’s Impact Lab.',
     registrationUrl: 'https://luma.com/claude-pmjo',
     free: true,
     photos: [
@@ -728,6 +755,8 @@ export const events: CommunityEvent[] = [
     endTime: '19:30',
     venue: { name: 'Bhopal', private: true },
     summary: 'The October edition of the Claude Code Impact Lab.',
+    description:
+      'Claude Impact Lab was the build day of Bhopal’s two-day Claude Community programme. Its two tracks asked teams to build tools for looking up Madhya Pradesh building rules and using past water tests to flag risks before idol immersion in Bhopal.',
     registrationUrl: 'https://luma.com/claude-ozni',
     free: true,
     photos: [
@@ -854,6 +883,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'BIBA', address: 'Bhopal' },
     summary:
       'A hands-on workshop introducing the Claude ecosystem and how developers can build with Claude Code.',
+    description:
+      'This hands-on workshop introduced Claude, Claude Code, the Anthropic API and the Model Context Protocol (MCP). The session included a live demonstration of building a small project with Claude Code.',
     registrationUrl: 'https://luma.com/claude-3brg',
     free: true,
   },
@@ -1031,6 +1062,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'BKC DIVE', address: 'Mumbai' },
     summary:
       'A special Claude Community Meetup in Mumbai during Devcon week, when the Ethereum ecosystem’s annual flagship conference brings developers, founders and builders from around the world to the city.',
+    description:
+      'During Devcon week in Mumbai, the meetup brought people together to share what they were building with Claude. The organizer’s recap describes two project demos.',
     registrationUrl: 'https://luma.com/claude-0yz1',
     free: true,
     // A public bar, so the captions say "people", not "attendees".
@@ -1125,6 +1158,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Bhopal', private: true },
     summary:
       'Ship It, a hands-on Claude Code workshop by Claude Community Bhopal for developers, students and makers who are tired of half-finished projects.',
+    description:
+      'Claude Community Bhopal planned Ship It as a hands-on build sprint. Host Aniket Sahu said he changed the format when builders wanted to talk about their projects, where they were getting stuck and how they used Claude Code.',
     registrationUrl: 'https://luma.com/claude-vtm6',
     free: true,
     photos: [
@@ -1171,6 +1206,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Poppin’ Deli', address: 'Bhopal' },
     summary:
       'Claude at Work, a midweek meetup by Claude Community Bhopal, co-hosted with Agrati Tech Labs, about the everyday side of Claude: how students, developers, founders, marketers, teachers and professionals in our city use it to write, research, plan, analyze and get real work done.',
+    description:
+      'Claude Community Bhopal and Agrati Tech Labs co-hosted Claude at Work, a meetup about using Claude for everyday work. The open discussion covered research, planning and writing, with examples of prompts and workflows and what hadn’t worked.',
     registrationUrl: 'https://luma.com/claude-a33d',
     free: true,
     photos: [
@@ -1209,6 +1246,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Bhopal', private: true },
     summary:
       'Claude Code for Student Builders, an afternoon workshop by Claude Community Bhopal for college students who want to learn the AI coding skills the industry is starting to expect.',
+    description:
+      'Claude Community Bhopal’s Claude Code for Student Builders was a hands-on workshop for college students. It covered setup, prompts and context, and using Claude Code to read and debug code. The workshop then walked through building a small project step by step.',
     registrationUrl: 'https://luma.com/claude-b4mc',
     free: true,
     photos: [
@@ -1274,6 +1313,8 @@ export const events: CommunityEvent[] = [
     venue: { name: 'Starbucks, DB Mall', address: 'Bhopal' },
     summary:
       'A small curated Claude Community Bhopal meetup over coffee, for working professionals who are curious about AI and want to see how Claude can make a real difference in their day-to-day work.',
+    description:
+      'At this Claude Community Bhopal meetup, working professionals shared how they use Claude in their day-to-day work. The discussion covered what context to include in a prompt, how to refine a first response and where Claude fell short.',
     registrationUrl: 'https://luma.com/claude-r38s',
     free: true,
   },
