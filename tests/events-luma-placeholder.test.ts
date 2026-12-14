@@ -251,7 +251,7 @@ describe('the first sync after the fix', () => {
   beforeAll(async () => {
     vi.useFakeTimers({ now: new Date('2026-12-10T00:00:00Z'), toFake: ['Date'] });
     const [city] = await db.select({ id: schema.cities.id }).from(schema.cities);
-    // An authored event the feed also lists (25 Dec): the sync links it and never writes it.
+    // Say a person had also authored 25 Dec: the sync links that event and never writes it.
     await db.insert(schema.events).values({
       slug: 'claude-code-for-developers-25-december',
       title: 'Claude Code for Developers',
@@ -278,7 +278,7 @@ describe('the first sync after the fix', () => {
     );
     expect(d16.summary).toBe('Get up-to-date information at: https://luma.com/claude-064n');
 
-    // The organisers adopted 27 Dec into Baserow, and an editor took 17 Dec down.
+    // And say the organisers adopted 27 Dec into Baserow, and an editor took 17 Dec down.
     await db
       .update(schema.events)
       .set({ contentAuthority: 'baserow' })
