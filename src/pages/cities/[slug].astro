@@ -241,7 +241,6 @@ const tone = {
         <EventArchive
           citySlug={city.slug}
           heading={`Events in ${city.name}`}
-          order="chronological"
           selectors={selectors}
         />
       </Section>
@@ -358,7 +357,8 @@ const tone = {
 
   /* Grounds alternate here, so the events list always ends against a ground change, even on
      paper. Count the band's padding from the last plate, as EventRecord does for sunk bands. */
-  :global(#events > .section-body > .archive:last-child > .erecord:last-child) {
+  :global(#events > .section-body > .archive:last-child > .erecord:last-child),
+  :global(#events > .section-body > .archive:last-child > .archive-part:last-child > .erecord) {
     margin-bottom: -12px;
   }
 
