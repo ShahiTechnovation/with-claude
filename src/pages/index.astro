@@ -19,6 +19,7 @@ import PhotoStrip from '@/components/home/PhotoStrip.astro';
 import JoinBand from '@/components/home/JoinBand.astro';
 import { getStatic, site } from '@/data';
 import { formatDate, isoDateTime } from '@/lib/datetime';
+import { eventAbout } from '@/lib/event-display';
 import { asset } from '@/lib/images';
 import { lifecycleOf } from '@/lib/status';
 import { titles } from '@/lib/seo';
@@ -62,7 +63,7 @@ const description = next
 const eventSchema = selectors.upcomingEvents(now).map((event) => ({
   '@type': 'Event',
   name: `${event.title} · ${selectors.cityName(event.citySlug)}`,
-  description: event.description ?? event.summary,
+  description: eventAbout(event, selectors.cityName(event.citySlug)),
   url: `${site.url}/events/${event.slug}/`,
   startDate: isoDateTime(event.date, event.startTime),
   ...(event.endTime ? { endDate: isoDateTime(event.date, event.endTime) } : {}),

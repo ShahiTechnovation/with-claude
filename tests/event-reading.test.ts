@@ -425,7 +425,7 @@ describe('the event pages’ reading links', () => {
 
     const source = page();
     expect(source).toContain('<h2 id="about-heading" class="event-h2">About</h2>');
-    expect(source).toContain('{event.description ?? event.summary}');
+    expect(source).toContain('{eventAbout(event, city)}');
   });
 
   it('labels the September agenda as announced, keeping its items and other headings', () => {
