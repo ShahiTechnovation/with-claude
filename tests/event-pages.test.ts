@@ -412,7 +412,7 @@ describe("an event's contents, and the line that counts them", () => {
     expect(nav).toBeLessThan(t.indexOf('<Section id="details">'));
   });
 
-  it('orders the page: About, Written up, Hosted by; then Projects built here; then Photos; then Before/After', () => {
+  it('orders the page: About, Written up, Build something here?, Hosted by; then Projects built here; then Photos; then Before/After', () => {
     const t = template();
     const at = (marker: string) => {
       const i = t.indexOf(marker);
@@ -422,8 +422,8 @@ describe("an event's contents, and the line that counts them", () => {
     const order = [
       at('<Section id="details">'),
       at('<section id="about"'),
-      at('<section id="projects" class="part"'), // "Build something here?" when none yet
       at('<section id="written"'),
+      at('<section id="projects" class="part"'), // "Build something here?" when none yet, last in the main column
       at('<section id="hosts"'),
       at('<Section id="projects" tone="sunk"'), // Projects built here
       at('<section id="photos"'),
