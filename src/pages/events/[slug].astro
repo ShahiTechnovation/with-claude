@@ -1,7 +1,8 @@
 ---
 import { getStatic, site } from '@/data';
 import { directoryHref } from '@/lib/directory-filter';
-import { eventProjects, publicPaths } from '@/server/public/pages';
+import { eventContents } from '@/server/public/event-contents';
+import { publicPaths } from '@/server/public/pages';
 
 // Built ahead of time, one page per public event, from the prebuild's snapshot.
 export function getStaticPaths() {
@@ -27,12 +28,12 @@ import {
 } from '@/lib/datetime';
 import { eventPlate, kitPlateText } from '@/lib/event-plate';
 import { eventAbout } from '@/lib/event-display';
-import { agendaHeadingFor, writtenForEvent } from '@/lib/event-reading';
+import { agendaHeadingFor } from '@/lib/event-reading';
 import { cardProps } from '@/lib/project-display';
-import { listJoin } from '@/lib/words';
+import { listJoin, plural } from '@/lib/words';
 import { registrationLink } from '@/lib/attribution';
 import { CREDIT_ROLE_LABEL } from '@/lib/credits';
-import { asset, galleryStyle } from '@/lib/images';
+import { galleryStyle } from '@/lib/images';
 import { titles, trail } from '@/lib/seo';
 import {
   isForthcoming,
@@ -103,16 +104,12 @@ const plate = eventPlate(event);
  */
 const shareImage = plate?.src;
 /**
- * Projects built here: the SAME query and visibility predicate as the
- * Project Directory (`publicProjectsForEvent`), joined on this event's UUID —
- * so the event page, its directory filter and every project's "Built at"
- * badge can never disagree about which projects, or how many. Read by the
- * prebuild: a read that fails stops the build, so there is no "could not
- * load" state to render here.
+ * The page's photos, the projects built here and what was written about the room, from the one
+ * helper that also counts them (`src/server/public/event-contents.ts`). Read by the prebuild: a
+ * read that fails stops the build, so there is no "could not load" state to render here.
  */
-const built = eventProjects(event.id);
+const { photos, projects: built, written } = eventContents(event, selectors);
 const outputs = built.items;
-const recaps = selectors.storiesForEvent(event.slug);
 const isPast = lifecycle === 'past';
 const agendaHeading = agendaHeadingFor(event.slug);
 
@@ -172,12 +169,6 @@ const schema = [
   },
 ];
 
-// What this room produced in writing. Part of the event content flywheel:
-// one real event should be able to become a recap, a project and a workflow,
-// each with its own page and its own value.
-const practice = selectors.useCasesForEvent(event.slug);
-const eventGuides = selectors.guidesForEvent(event.slug);
-
 /**
  * Home → Events → Bhopal → Claude Conversation.
  *
@@ -220,19 +211,26 @@ const hostHref = ambassador ? `/ambassadors/${ambassador.slug}/` : '';
 const hostTail = organisations ? `, with ${organisations}.` : '.';
 const hasHosts = Boolean(ambassador || organisations || coHosts.length || speakers.length);
 const shown = outputs.slice(0, 6);
-// The first photo spans both columns (a pair stays side by side); with an even count the last one
-// does too, so none sits alone.
-const wide = (i: number, n: number) => (i === 0 ? n !== 2 : n > 2 && n % 2 === 0 && i === n - 1);
-// A photo with no file (a row applied before its deploy, or a file since dropped) must not take
-// the page down: it is left out, and the log says so.
-const photos = (event.photos ?? []).flatMap((photo) => {
-  const image = asset(photo.src);
-  if (image) return [{ ...photo, image }];
-  console.error(
-    `[event ${event.slug}] photo ${photo.src} is in the database but not in src/assets; left out`,
-  );
-  return [];
+// The first photo spans the row (a pair stays side by side). After it, two columns from 700px and
+// three from 1000px, and no photo is left alone on the last row: in two columns it spans the row; in
+// three, the last two or four photos go two to a row.
+const n = photos.length;
+const rest = n - 1;
+const photoClass = (i: number) => ({
+  'is-lead': i === 0 && n !== 2,
+  'is-last-odd': n > 2 && rest % 2 === 1 && i === n - 1,
+  'is-half': n > 2 && ((rest % 3 === 2 && i >= n - 2) || (rest % 3 === 1 && i >= n - 4)),
 });
+const photoSizes = (i: number) => {
+  const c = photoClass(i);
+  if (c['is-lead']) return '(min-width: 1421px) 1296px, 92vw';
+  // Alone on the last two-column row, it spans that row below 1000px.
+  if (c['is-last-odd'] && c['is-half'])
+    return '(min-width: 1421px) 638px, (min-width: 1000px) 46vw, 92vw';
+  if (c['is-last-odd']) return '(min-width: 1421px) 419px, (min-width: 1000px) 30vw, 92vw';
+  if (c['is-half'] || n === 2) return '(min-width: 1421px) 638px, (min-width: 700px) 46vw, 92vw';
+  return '(min-width: 1421px) 419px, (min-width: 1000px) 30vw, (min-width: 700px) 46vw, 92vw';
+};
 // A portrait is floored at the 4:3 gallery box: a 9:16 frame shows about 42% of its height, a
 // 3:4 frame about 56%. Centred, that cut removes heads; people's heads sit in the upper third,
 // so upright photos frame high. A few upright scenes frame lower. EventPhoto has no field for
@@ -244,23 +242,14 @@ const framing: Record<string, string> = {
 };
 const photoStyle = ({ width, height }: ImageMetadata, src: string) =>
   galleryStyle(width, height, src, framing);
-const written = writtenForEvent(event.slug, [
-  ...recaps.map((story) => ({
-    href: `/stories/${story.slug}/`,
-    title: story.title,
-    sub: story.standfirst,
-  })),
-  ...practice.map((useCase) => ({
-    href: `/use-cases/${useCase.slug}/`,
-    title: useCase.title,
-    sub: useCase.summary,
-  })),
-  ...eventGuides.map((guide) => ({
-    href: `/guides/${guide.slug}/`,
-    title: guide.title,
-    sub: guide.standfirst,
-  })),
-]);
+// A held room says what it has to show, and each count jumps to its section.
+const contents = isPast
+  ? [
+      photos.length > 0 && { href: '#photos', label: plural(photos.length, 'photo') },
+      built.total > 0 && { href: '#projects', label: plural(built.total, 'project') },
+      written.length > 0 && { href: '#written', label: plural(written.length, 'write-up') },
+    ].filter((item): item is { href: string; label: string } => Boolean(item))
+  : [];
 ---
 
 <Base
@@ -330,6 +319,19 @@ const written = writtenForEvent(event.slug, [
           )
         }
         {
+          contents.length > 0 && (
+            <nav class="event-contents" aria-label="In this event">
+              <ul>
+                {contents.map((item) => (
+                  <li>
+                    <a href={item.href}>{item.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )
+        }
+        {
           canRegister && registerHref && (
             <p class="event-actions" data-clock-register>
               <a
@@ -357,109 +359,163 @@ const written = writtenForEvent(event.slug, [
     </div>
   </header>
 
-  {/* One paper ground for About and Hosted by: one Section, each block a part under a hairline. */}
+  {
+    /* One paper ground for the room's own words and its people: About and Written up in the main
+      column, Hosted by beside them from 900px. */
+  }
   <Section id="details">
-    <section id="about" class="part" aria-labelledby="about-heading">
-      <div class="event-body">
-        <h2 id="about-heading" class="event-h2">About</h2>
-        <p class="event-text">{eventAbout(event, city)}</p>
-        {
-          event.agenda && event.agenda.length > 0 && (
-            <>
-              <h3 class="event-h3">{agendaHeading}</h3>
-              <ol class="event-list">
-                {event.agenda.map((item) => (
-                  <li>
-                    {item.time && <span class="event-sub">{formatTime(item.time)}</span>}
-                    <span class="event-item">{item.title}</span>
-                    {item.detail && <span class="event-sub">{item.detail}</span>}
-                  </li>
-                ))}
-              </ol>
-            </>
-          )
-        }
-        {
-          event.outcomes && event.outcomes.length > 0 && (
-            <>
-              <h3 class="event-h3">What happened</h3>
-              <ul class="event-list">
-                {event.outcomes.map((outcome) => (
-                  <li class="event-text">{outcome}</li>
-                ))}
-              </ul>
-            </>
-          )
-        }
-      </div>
-    </section>
-
-    {
-      hasHosts && (
-        <section id="hosts" class="part" aria-labelledby="hosts-heading">
+    <div class:list={['event-details', { 'has-aside': hasHosts }]}>
+      <div class="event-main">
+        <section id="about" class="part" aria-labelledby="about-heading">
           <div class="event-body">
-            <h2 id="hosts-heading" class="event-h2">
-              Hosted by
-            </h2>
-            {ambassador ? (
-              <p class="event-text">
-                {/* One expression: a line break between </a> and the tail would render as a space. */}
-                {[<a href={hostHref}>{ambassador.name}</a>, hostTail]}
-              </p>
-            ) : (
-              organisations && <p class="event-text">{`With ${organisations}.`}</p>
-            )}
-            {/*
-            Everyone else credited on this room, if anyone is. Reads `event_hosts` through the
-            selector, so a co-host or organiser credit added in the admin appears here without this
-            page learning anything new about roles.
-          */}
-            {ambassador && otherCredits.length > 0 && (
-              <p class="event-text">
-                {[
-                  'With ',
-                  ...otherCredits.flatMap((credit, i) => [
-                    i === 0 ? '' : i === otherCredits.length - 1 ? ' & ' : ', ',
-                    <a href={`/ambassadors/${credit.ambassador.slug}/`}>
-                      {credit.ambassador.name}
-                    </a>,
-                    ` (${CREDIT_ROLE_LABEL[credit.credit.role]})`,
-                  ]),
-                  '.',
-                ]}
-              </p>
-            )}
-            {coHosts.length > 0 && (
-              <p class="event-text">
-                {[
-                  'Co-hosted by ',
-                  ...coHosts.flatMap((person, i) => [
-                    i === 0 ? '' : ', ',
-                    <a href={`/builders/${person.slug}/`}>{person.name}</a>,
-                  ]),
-                  '.',
-                ]}
-              </p>
-            )}
-            {speakers.length > 0 && (
-              <>
-                <h3 class="event-h3">Led by</h3>
+            <h2 id="about-heading" class="event-h2">About</h2>
+            <p class="event-text">{eventAbout(event, city)}</p>
+            {
+              event.agenda && event.agenda.length > 0 && (
+                <>
+                  <h3 class="event-h3">{agendaHeading}</h3>
+                  <ol class="event-list">
+                    {event.agenda.map((item) => (
+                      <li>
+                        {item.time && <span class="event-sub">{formatTime(item.time)}</span>}
+                        <span class="event-item">{item.title}</span>
+                        {item.detail && <span class="event-sub">{item.detail}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )
+            }
+            {
+              event.outcomes && event.outcomes.length > 0 && (
+                <>
+                  <h3 class="event-h3">What happened</h3>
+                  <ul class="event-list">
+                    {event.outcomes.map((outcome) => (
+                      <li class="event-text">{outcome}</li>
+                    ))}
+                  </ul>
+                </>
+              )
+            }
+          </div>
+        </section>
+
+        {
+          written.length > 0 && (
+            <section id="written" class="part" aria-labelledby="written-heading">
+              <div class="event-body">
+                <h2 id="written-heading" class="event-h2">
+                  Written up
+                </h2>
                 <ul class="event-list">
-                  {speakers.map((person) => (
+                  {written.map((item) => (
                     <li>
-                      <a class="event-item" href={`/builders/${person.slug}/`}>
-                        {person.name}
+                      <a class="event-item" href={item.href}>
+                        {item.title}
                       </a>
-                      <span class="event-sub">{person.role}</span>
+                      {item.sub && <span class="event-sub">{item.sub}</span>}
                     </li>
                   ))}
                 </ul>
-              </>
-            )}
-          </div>
-        </section>
-      )
-    }
+              </div>
+            </section>
+          )
+        }
+
+        {
+          isPast && built.total === 0 && (
+            <section id="projects" class="part" aria-labelledby="projects-heading">
+              <div class="event-body">
+                <h2 id="projects-heading" class="event-h2">
+                  Build something here?
+                </h2>
+                <a class="link" href="/me/projects/new/">
+                  Submit your build
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path
+                      d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </a>
+              </div>
+            </section>
+          )
+        }
+      </div>
+
+      {
+        hasHosts && (
+          <section id="hosts" class="part event-aside" aria-labelledby="hosts-heading">
+            <div class="event-body">
+              <h2 id="hosts-heading" class="event-h2">
+                Hosted by
+              </h2>
+              {ambassador ? (
+                <p class="event-text">
+                  {/* One expression: a line break between </a> and the tail would render as a space. */}
+                  {[<a href={hostHref}>{ambassador.name}</a>, hostTail]}
+                </p>
+              ) : (
+                organisations && <p class="event-text">{`With ${organisations}.`}</p>
+              )}
+              {/*
+              Everyone else credited on this room, if anyone is. Reads `event_hosts` through the
+              selector, so a co-host or organiser credit added in the admin appears here without this
+              page learning anything new about roles.
+            */}
+              {ambassador && otherCredits.length > 0 && (
+                <p class="event-text">
+                  {[
+                    'With ',
+                    ...otherCredits.flatMap((credit, i) => [
+                      i === 0 ? '' : i === otherCredits.length - 1 ? ' & ' : ', ',
+                      <a href={`/ambassadors/${credit.ambassador.slug}/`}>
+                        {credit.ambassador.name}
+                      </a>,
+                      ` (${CREDIT_ROLE_LABEL[credit.credit.role]})`,
+                    ]),
+                    '.',
+                  ]}
+                </p>
+              )}
+              {coHosts.length > 0 && (
+                <p class="event-text">
+                  {[
+                    'Co-hosted by ',
+                    ...coHosts.flatMap((person, i) => [
+                      i === 0 ? '' : ', ',
+                      <a href={`/builders/${person.slug}/`}>{person.name}</a>,
+                    ]),
+                    '.',
+                  ]}
+                </p>
+              )}
+              {speakers.length > 0 && (
+                <>
+                  <h3 class="event-h3">Led by</h3>
+                  <ul class="event-list">
+                    {speakers.map((person) => (
+                      <li>
+                        <a class="event-item" href={`/builders/${person.slug}/`}>
+                          {person.name}
+                        </a>
+                        <span class="event-sub">{person.role}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </section>
+        )
+      }
+    </div>
   </Section>
 
   {
@@ -488,54 +544,29 @@ const written = writtenForEvent(event.slug, [
     )
   }
 
+  {/* Photos and the neighbours share the paper ground too: one Section. */}
   {
-    isPast && built.total === 0 && (
-      <Section id="projects" tone="sunk" labelledby="projects-heading">
-        <div class="event-body">
-          <h2 id="projects-heading" class="event-h2">
-            Build something here?
-          </h2>
-          <a class="link" href="/me/projects/new/">
-            Submit your build
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path
-                d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </a>
-        </div>
-      </Section>
-    )
-  }
-
-  {/* Photos, Written up and the neighbours share the paper ground too: one Section. */}
-  {
-    Boolean(photos.length || written.length || previous || upNext) && (
+    Boolean(photos.length || previous || upNext) && (
       <Section id="more">
         {photos.length > 0 && (
           <section id="photos" class="part" aria-labelledby="photos-heading">
             <div class="section-head">
               <h2 id="photos-heading">Photos</h2>
             </div>
-            <ul class="event-photos">
+            <ul class:list={['event-photos', { 'is-pair': photos.length === 2 }]}>
               {photos.map((photo, i) => (
-                <li class:list={{ 'is-wide': wide(i, photos.length) }}>
+                <li class:list={photoClass(i)}>
                   <figure>
                     <Image
                       src={photo.image}
                       alt={photo.alt}
                       style={photoStyle(photo.image, photo.src)}
-                      widths={wide(i, photos.length) ? [640, 1280, 1600] : [400, 800, 1280]}
-                      sizes={
-                        wide(i, photos.length)
-                          ? '(min-width: 1421px) 1296px, 92vw'
-                          : '(min-width: 1421px) 638px, (min-width: 700px) 46vw, 92vw'
+                      widths={
+                        photoClass(i)['is-lead'] || photoClass(i)['is-last-odd']
+                          ? [640, 1280, 1600]
+                          : [400, 800, 1280]
                       }
+                      sizes={photoSizes(i)}
                       loading="lazy"
                       decoding="async"
                     />
@@ -547,26 +578,6 @@ const written = writtenForEvent(event.slug, [
                 </li>
               ))}
             </ul>
-          </section>
-        )}
-
-        {written.length > 0 && (
-          <section id="written" class="part" aria-labelledby="written-heading">
-            <div class="event-body">
-              <h2 id="written-heading" class="event-h2">
-                Written up
-              </h2>
-              <ul class="event-list">
-                {written.map((item) => (
-                  <li>
-                    <a class="event-item" href={item.href}>
-                      {item.title}
-                    </a>
-                    {item.sub && <span class="event-sub">{item.sub}</span>}
-                  </li>
-                ))}
-              </ul>
-            </div>
           </section>
         )}
 
@@ -620,7 +631,8 @@ const written = writtenForEvent(event.slug, [
   .event-plate {
     display: block;
     width: 100%;
-    max-width: 360px;
+    /* On a phone the poster stays beside the point: the title is on the first screen. */
+    max-width: min(240px, 64vw);
     height: auto;
     border-radius: var(--radius-lg);
     box-shadow: var(--glow-tile);
@@ -678,6 +690,34 @@ const written = writtenForEvent(event.slug, [
     margin-top: var(--s-3);
   }
 
+  /* What a held room has to show, each count a link to its section. */
+  .event-contents ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1) 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--t-ui);
+    color: var(--ink-3);
+  }
+
+  .event-contents li + li::before {
+    content: '·';
+    padding-inline: var(--s-3);
+  }
+
+  .event-contents a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--rule-strong);
+    text-underline-offset: 3px;
+  }
+
+  .event-contents a:hover {
+    text-decoration-color: var(--clay);
+  }
+
   @media (min-width: 900px) {
     .event-head.has-plate .event-head-inner {
       grid-template-columns: minmax(0, 1fr) 360px;
@@ -686,6 +726,7 @@ const written = writtenForEvent(event.slug, [
     .event-plate {
       grid-column: 2;
       grid-row: 1;
+      max-width: 360px;
     }
   }
 
@@ -730,6 +771,40 @@ const written = writtenForEvent(event.slug, [
   .part + .part .event-h2:not(:has(+ .event-text)),
   :global(#details + #more) .event-h2:not(:has(+ .event-text)) {
     margin-bottom: calc(var(--s-6) - var(--head-gap));
+  }
+
+  /* --- Details: the room's words beside its people. A one-sentence section carries an h3-sized
+     heading, not a display one. */
+  .event-details .event-h2 {
+    font-size: var(--t-h3);
+  }
+
+  /* Under an h3-sized heading, its sub-headings step down to the small sans heading. */
+  .event-details .event-h3 {
+    font-size: var(--t-small);
+  }
+
+  .event-aside {
+    margin-top: calc(var(--section-y) * 0.4);
+    padding-top: calc(var(--section-y) * 0.4);
+    border-top: 1px solid var(--rule);
+  }
+
+  @media (min-width: 900px) {
+    .event-details.has-aside {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      column-gap: var(--s-9);
+      align-items: start;
+    }
+
+    .event-aside {
+      margin-top: 0;
+      padding-top: 0;
+      padding-left: var(--s-6);
+      border-top: 0;
+      border-left: 1px solid var(--rule);
+    }
   }
 
   /* --- Plain sections: an h2 and its copy, nothing above it. ---------------- */
@@ -828,7 +903,27 @@ const written = writtenForEvent(event.slug, [
       gap: 20px;
     }
 
-    .event-photos .is-wide {
+    .event-photos .is-lead,
+    .event-photos .is-last-odd {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* Three to a row: six tracks, so the last two or four photos can go two to a row. */
+  @media (min-width: 1000px) {
+    .event-photos:not(.is-pair) {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .event-photos:not(.is-pair) > li {
+      grid-column: span 2;
+    }
+
+    .event-photos:not(.is-pair) > .is-half {
+      grid-column: span 3;
+    }
+
+    .event-photos:not(.is-pair) > .is-lead {
       grid-column: 1 / -1;
     }
   }

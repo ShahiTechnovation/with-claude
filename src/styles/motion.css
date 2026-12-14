@@ -71,7 +71,7 @@
       }
 
       @media (min-width: 700px) {
-        main :is(.pgrid > .pcard, .event-photos > li:not(.is-wide)) {
+        main :is(.pgrid > .pcard, .event-photos > li:not(.is-lead, .is-last-odd)) {
           animation-delay: calc(mod(sibling-index() - 1, 2) * 80ms);
         }
       }
