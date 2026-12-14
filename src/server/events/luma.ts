@@ -152,8 +152,9 @@ export function lumaHostFromDescription(description: string | undefined): string
  * The Claude Community feed sends nothing else (0 of 296 events on 14 December 2026, 0 of 317 in
  * `luma-sample.ics`), so this is normally undefined. Anything else in the description is kept.
  *
- * The link line goes wherever it stands, since nobody writes it themselves. `Address:` and
- * `Hosted by` go only where Luma puts them, at the end: an organiser might open a paragraph that way.
+ * Without the link line it is not the block, and the text is kept whole. The address and the host
+ * go only where Luma puts them: at the end, after anything written between, or straight after the
+ * link, before anything written after. An organiser might open a paragraph of their own that way.
  */
 export function lumaTextFromDescription(description: string | undefined): string | undefined {
   if (!description) return undefined;
@@ -161,9 +162,19 @@ export function lumaTextFromDescription(description: string | undefined): string
     .replace(/\r\n?/g, '\n')
     .split(/\n[ \t]*\n/)
     .map((part) => part.trim())
-    .filter((part) => part && !/^Get up-to-date information at:\s*https?:\/\/\S+$/.test(part));
-  if (/^Hosted by [^\n]+$/.test(parts.at(-1) ?? '')) parts.pop();
-  if (/^Address:[ \t]*(?:\n|$)/.test(parts.at(-1) ?? '')) parts.pop();
+    .filter(Boolean);
+  const at = parts.findIndex((part) =>
+    /^Get up-to-date information at:\s*https?:\/\/\S+$/.test(part),
+  );
+  if (at >= 0) {
+    parts.splice(at, 1);
+    const isAddress = (part = '') => /^Address:[ \t]*(?:\n|$)/.test(part);
+    const isHost = (part = '') => /^Hosted by [^\n]+$/.test(part);
+    const host = isHost(parts.at(-1)) && parts.pop() !== undefined;
+    const address = isAddress(parts.at(-1)) && parts.pop() !== undefined;
+    if (!address && isAddress(parts[at])) parts.splice(at, 1);
+    if (!host && isHost(parts[at])) parts.splice(at, 1);
+  }
   return parts.join('\n\n') || undefined;
 }
 

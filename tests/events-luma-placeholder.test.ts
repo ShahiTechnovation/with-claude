@@ -68,6 +68,21 @@ const WRITTEN: [string, string, string][] = [
     'A workshop for students.',
   ],
   ['no block at all', '  A meetup for founders.  ', 'A meetup for founders.'],
+  [
+    'after the block',
+    'Get up-to-date information at: https://luma.com/abc\n\nAddress:\nMP Nagar\nBhopal\n\nHosted by Aniket Sahu\n\nBring a laptop.\n\nWe will build a small app together.',
+    'Bring a laptop.\n\nWe will build a small app together.',
+  ],
+  [
+    'between the address and the host',
+    'Get up-to-date information at: https://luma.com/abc\n\nAddress:\nMP Nagar\n\nBring a laptop.\n\nHosted by Aniket Sahu',
+    'Bring a laptop.',
+  ],
+  [
+    'with no link line, even where it ends as the block does',
+    'A meetup for founders.\n\nHosted by the Claude Community',
+    'A meetup for founders.\n\nHosted by the Claude Community',
+  ],
 ];
 
 /** One VEVENT, its values escaped as the feed escapes them. */
