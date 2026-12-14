@@ -178,15 +178,12 @@ export function displayEvent(event: CommunityEvent, cityName: string | undefined
 const sameText = (a: string, b: string) => cityKey(a) === cityKey(b);
 
 /**
- * The event page's About text. The description, with Luma's wrapper stripped (`feedDescription`);
- * with nothing left, the summary, unless it is the wrapper's link line or only repeats the title
- * (what the sync stores when the feed has no text); else a sentence built only from the record's
- * own facts: "A Claude Community workshop in Bhopal."
+ * The summary a card, a search result or a meta tag may print: the event's own, unless it is
+ * empty, the feed's wrapper (or just its link line), or only repeats the title (what the sync
+ * stores when the feed has no text); then a sentence built only from the record's own facts:
+ * "A Claude Community workshop in Bhopal."
  */
-export function eventAbout(event: CommunityEvent, cityName: string): string {
-  const description = feedDescription(event.description);
-  if (description?.trim()) return description;
-
+export function eventSummary(event: CommunityEvent, cityName: string): string {
   const summary = event.summary?.trim() ?? '';
   const repeatsTitle =
     sameText(summary, event.title) ||
@@ -194,10 +191,21 @@ export function eventAbout(event: CommunityEvent, cityName: string): string {
       keepDash(stripCityPrefix(summary, cityName)),
       keepDash(stripCityPrefix(event.title, cityName)),
     );
-  if (summary && !isLumaLinkLine(summary) && !repeatsTitle) return event.summary;
+  if (summary && feedDescription(summary) && !repeatsTitle) return event.summary;
 
   const noun = kindNoun(eventKind(event));
   return `A Claude Community ${noun}${cityName ? ` in ${cityName}` : ''}.`;
+}
+
+/**
+ * The event page's About text, and the description meta tags and structured data carry. The
+ * description, with Luma's wrapper stripped (`feedDescription`); with nothing left,
+ * `eventSummary`. Hand-written text comes back exactly as it was written.
+ */
+export function eventAbout(event: CommunityEvent, cityName: string): string {
+  const description = feedDescription(event.description);
+  if (description?.trim()) return description;
+  return eventSummary(event, cityName);
 }
 
 /**

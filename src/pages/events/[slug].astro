@@ -122,14 +122,14 @@ const upNext = selectors.eventsChronological[position + 1];
 
 const metaDescription =
   lifecycle === 'upcoming' && canRegister && event.registrationUrl
-    ? `Register for ${event.title}: ${event.description ?? event.summary}`
-    : (event.description ?? event.summary);
+    ? `Register for ${event.title}: ${eventAbout(event, selectors.cityName(event.citySlug))}`
+    : eventAbout(event, selectors.cityName(event.citySlug));
 
 const schema = [
   {
     '@type': 'Event',
     name: `${event.title} · ${selectors.cityName(event.citySlug)}`,
-    description: event.description ?? event.summary,
+    description: eventAbout(event, selectors.cityName(event.citySlug)),
     url: `${site.url}/events/${event.slug}/`,
     startDate: isoDateTime(event.date, event.startTime),
     ...(event.endTime ? { endDate: isoDateTime(event.date, event.endTime) } : {}),

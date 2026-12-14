@@ -30,6 +30,7 @@
  */
 
 import type { CitySignal, RecordSelectors } from '@/data/selectors';
+import { eventSummary } from '@/lib/event-display';
 import { formatName, lifecycleOf } from '@/lib/status';
 import { ownSummary } from '@/lib/project-display';
 import { SEARCH_KINDS, parseQuery, runSearch } from '@/lib/search-core';
@@ -181,7 +182,7 @@ function eventRecords(selectors: RecordSelectors, now: Date): SearchRecord[] {
       kind: 'event' as const,
       title: event.title,
       subtitle: [selectors.cityName(event.citySlug), formatName(event.format)].join(' · '),
-      summary: event.summary,
+      summary: eventSummary(event, selectors.cityName(event.citySlug)),
       href: `/events/${event.slug}/`,
       facets: { city: event.citySlug, format: event.format },
       terms: lower([
