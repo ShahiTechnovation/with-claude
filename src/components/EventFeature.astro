@@ -94,33 +94,17 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
       {(plate || kit) && (
         <figure class="feature-plate">
           {plate ? (
-            <>
-              <Image
-                class="feature-amb"
-                src={plate}
-                alt=""
-                aria-hidden="true"
-                widths={[240]}
-                sizes="240px"
-                loading={priority ? 'eager' : 'lazy'}
-              />
-              <Image
-                class="feature-pl"
-                src={plate}
-                alt=""
-                widths={[440, 880]}
-                sizes="(min-width: 900px) 520px, min(440px, 100vw)"
-                loading={priority ? 'eager' : 'lazy'}
-                fetchpriority={priority ? 'high' : undefined}
-              />
-            </>
+            <Image
+              class="feature-pl"
+              src={plate}
+              alt=""
+              widths={[400, 800]}
+              sizes="(min-width: 900px) 400px, min(400px, 100vw)"
+              loading={priority ? 'eager' : 'lazy'}
+              fetchpriority={priority ? 'high' : undefined}
+            />
           ) : (
-            kit && (
-              <>
-                <span class="feature-amb is-kit" aria-hidden="true" />
-                <KitPlate class="feature-pl" city={kit.city} label={kit.label} />
-              </>
-            )
+            kit && <KitPlate class="feature-pl" city={kit.city} label={kit.label} />
           )}
           <figcaption class="feature-chip">
             <span class="feature-pulse" aria-hidden="true" />
@@ -218,44 +202,16 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
 
   @media (min-width: 900px) {
     .feature:not(.no-plate) {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
     }
   }
 
+  /* The poster at the event page's size, flat on the ground: no blurred copy glowing behind it. */
   .feature-plate {
     position: relative;
-    isolation: isolate;
     width: 100%;
-    max-width: 440px;
+    max-width: 400px;
     margin: 0;
-  }
-
-  @media (min-width: 900px) {
-    .feature-plate {
-      max-width: 520px;
-    }
-  }
-
-  .feature-amb {
-    position: absolute;
-    inset: 4%;
-    z-index: -1;
-    width: 92%;
-    height: 92%;
-    object-fit: cover;
-    filter: blur(64px) saturate(1.4);
-    opacity: 0.75;
-    transform: scale(1.12);
-    pointer-events: none;
-  }
-
-  :global([data-theme='light']) .feature-amb {
-    opacity: 0.45;
-  }
-
-  /* The typographic plate is one clay field: its glow is that colour, not a blurred second copy. */
-  .feature-amb.is-kit {
-    background: var(--clay);
   }
 
   .feature-pl {
@@ -265,7 +221,6 @@ const arrowOut = 'M7 13l6.5-6.5M8 6.5h5.5V12';
     aspect-ratio: 1;
     object-fit: contain;
     border-radius: var(--radius-lg);
-    box-shadow: 0 40px 80px -30px rgb(0 0 0 / 0.6);
   }
 
   .feature-chip {

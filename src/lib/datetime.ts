@@ -188,6 +188,12 @@ export function formatMonthYear(date: IsoDate): string {
   return `${p.monthShort} ${p.year}`;
 }
 
+/** `September 2026` */
+export function formatMonthLong(date: IsoDate): string {
+  const p = dateParts(date);
+  return `${monthLong(p)} ${p.year}`;
+}
+
 /** `9 AM to 6 PM`, `6 to 8:30 PM` (a shared AM/PM said once), or `6 PM` with no end. Words, not a dash. */
 export function formatHours(start: ClockTime, end?: ClockTime): string {
   const a = formatTime(start);

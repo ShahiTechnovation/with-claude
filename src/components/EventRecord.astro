@@ -1,119 +1,200 @@
 ---
 import { Image } from 'astro:assets';
-import * as staticData from '@/data';
+import { getStatic } from '@/data';
 import type { RecordSelectors } from '@/data/selectors';
 import type { CommunityEvent } from '@/data';
-import KitPlate from '@/components/KitPlate.astro';
-import { formatDayShort, isoDateTime } from '@/lib/datetime';
-import { eventPlate, kitPlateText } from '@/lib/event-plate';
+import { dateParts, formatHours, formatMonthLong, isoDateTime } from '@/lib/datetime';
 import { lifecycleLabel, lifecycleOf, lifecycleTone } from '@/lib/status';
+import { plural } from '@/lib/words';
+import { eventContents } from '@/server/public/event-contents';
 
 /**
- * Events as rows: the plate, the title, then the day and the city. An event with no picture
- * draws the typographic kit plate in the same tile.
+ * Events as rows under month headings: the day, the title and the city, then, for an event that
+ * is over, what it has to show (photos, projects, write-ups), counted from `eventContents()`, the
+ * lists its own page draws. A row has a picture only when the event has photos, and it is the
+ * first of them: a plate on every row repeated the city and told the reader nothing.
  *
- * With no `events`, it is the whole record (upcoming and past, newest first) under one `h2` per
- * year; `exclude` drops the event the page already features. With `events`, it is a flat list in
- * the order given, for `EventArchive`. A status word shows only while the event is not over, and
- * plain "Upcoming" only when the list also holds past events.
+ * With no `events`, it is the whole record: `when` keeps what is coming (soonest first) or what
+ * has happened (newest first); with neither, upcoming then past, newest first. `exclude` drops
+ * the event the page already features. With `events`, it is that list in the order given. A
+ * status word shows only while the event is not over, and plain "Upcoming" only when the list
+ * also holds past events.
  */
 interface Props {
   selectors?: RecordSelectors;
   /** The slug of an event the page already shows. */
   exclude?: string;
-  /** An explicit list, rendered flat in this order. */
+  /** Only the events still to come, or only those that are over. */
+  when?: 'upcoming' | 'past';
+  /** An explicit list, rendered in this order. */
   events?: CommunityEvent[];
   /** Off on a city's own page, where every row would repeat the city. */
   showCity?: boolean;
+  /**
+   * The month headings' level: one below the heading that names the list. The whole record
+   * (no `events`, no `when`) stands straight under a page's h1, so its months are h2.
+   */
+  level?: 'h2' | 'h3' | 'h4';
 }
 
-const { selectors, exclude, events, showCity = true } = Astro.props;
-const data = selectors ?? staticData;
+const { selectors, exclude, when, events, showCity = true } = Astro.props;
+const level = Astro.props.level ?? (events || when ? 'h3' : 'h2');
+const Heading = level;
+const data = selectors ?? getStatic();
 const now = new Date();
 
-const list = events ?? [...data.upcomingEvents()].reverse().concat(data.pastEvents());
+const list =
+  events ??
+  (when === 'upcoming'
+    ? data.upcomingEvents()
+    : when === 'past'
+      ? data.pastEvents()
+      : [...data.upcomingEvents()].reverse().concat(data.pastEvents()));
+
 const rows = list
   .filter((event) => event.slug !== exclude)
   .map((event) => {
     const lifecycle = lifecycleOf(event, now);
-    const plate = eventPlate(event);
+    const { day, weekdayShort, monthShort, year } = dateParts(event.date);
+    const contents = lifecycle === 'past' ? eventContents(event, data) : undefined;
+    const shows = contents
+      ? [
+          contents.photos.length > 0 && plural(contents.photos.length, 'photo'),
+          contents.projects.total > 0 && plural(contents.projects.total, 'project'),
+          contents.written.length > 0 && plural(contents.written.length, 'write-up'),
+        ].filter(Boolean)
+      : [];
     return {
       event,
       lifecycle,
-      plate,
-      kit: plate ? undefined : kitPlateText(event, data.cityName(event.citySlug)),
-      year: event.date.slice(0, 4),
-      // A flat list has no year headings, so each row carries its own year.
+      day,
+      weekday: weekdayShort,
+      // The month heading is outside the link: the link carries the month and year for anyone
+      // who reads it alone (a screen reader's links list, voice control).
+      monthYear: `${monthShort} ${year}`,
+      month: event.date.slice(0, 7),
+      // What is coming says when it starts; what is over says what it left.
       meta: [
-        events
-          ? `${formatDayShort(event.date)} ${event.date.slice(0, 4)}`
-          : formatDayShort(event.date),
         showCity && data.cityName(event.citySlug),
+        lifecycle !== 'past' && formatHours(event.startTime, event.endTime),
       ]
         .filter(Boolean)
         .join(' · '),
+      shows: shows as string[],
+      thumb: contents?.photos[0]?.image,
     };
   });
 type Row = (typeof rows)[number];
 // "Upcoming" says nothing in a list with no past events (the ambassador page's "Upcoming events").
 const mixed = rows.some((row) => row.lifecycle === 'past');
 const status = (row: Row) => row.lifecycle !== 'past' && (mixed || row.lifecycle !== 'upcoming');
-const years = events ? [] : [...new Set(rows.map((row) => row.year))];
-const groups: { year?: string; rows: Row[] }[] = events
-  ? [{ rows }]
-  : years.map((year) => ({ year, rows: rows.filter((row) => row.year === year) }));
+// One group per run of the same month, in the list's own order.
+const groups: { month: string; name: string; rows: Row[] }[] = [];
+for (const row of rows) {
+  const last = groups.at(-1);
+  if (last?.month === row.month) last.rows.push(row);
+  else groups.push({ month: row.month, name: formatMonthLong(row.event.date), rows: [row] });
+}
 ---
 
 {
-  groups.map((group) => (
-    <div class:list={['erecord', group.year && 'is-year']}>
-      {group.year && (
-        <h2 class="t-h3 erecord-year" id={`year-${group.year}`}>
-          {group.year}
-        </h2>
-      )}
-      <ul class="erows spotlight">
-        {group.rows.map((row) => (
-          <li>
-            <a class="erow" href={`/events/${row.event.slug}/`}>
-              {row.plate ? (
-                <Image
-                  class="erow-plate"
-                  src={row.plate}
-                  alt=""
-                  widths={[56, 112]}
-                  sizes="56px"
-                  loading="lazy"
-                />
-              ) : (
-                row.kit && <KitPlate class="erow-plate" city={row.kit.city} label={row.kit.label} />
-              )}
-              <span class="erow-text">
-                <span class="erow-title">{row.event.title}</span>
-                <time class="erow-meta" datetime={isoDateTime(row.event.date, row.event.startTime)}>
-                  {row.meta}
-                </time>
-              </span>
-              {status(row) && (
-                <span class:list={['pip', `pip-${lifecycleTone(row.lifecycle)}`, 'erow-pip']}>
-                  {lifecycleLabel(row.lifecycle)}
-                </span>
-              )}
-            </a>
-          </li>
-        ))}
-      </ul>
+  groups.length > 0 && (
+    <div class="erecord">
+      {groups.map((group) => (
+        <div class="emonth">
+          <div class="emonth-head">
+            <Heading class="emonth-name">{group.name}</Heading>
+            <p class="emonth-count">{plural(group.rows.length, 'event')}</p>
+          </div>
+          <ul class="erows">
+            {group.rows.map((row) => (
+              <li>
+                <a class="erow" href={`/events/${row.event.slug}/`}>
+                  <time
+                    class="erow-date"
+                    datetime={isoDateTime(row.event.date, row.event.startTime)}
+                  >
+                    <span class="erow-day">{row.day}</span>
+                    <span class="erow-wd">
+                      {row.weekday}
+                      <span class="visually-hidden">{row.monthYear}</span>
+                    </span>
+                  </time>
+                  <span class="erow-text">
+                    <span class="erow-title">{row.event.title}</span>
+                    {(row.meta || row.shows.length > 0) && (
+                      <span class="erow-meta">
+                        {row.meta}
+                        {row.shows.map((count, i) => (
+                          <>
+                            {(row.meta || i > 0) && ' · '}
+                            <span class="erow-shows">{count}</span>
+                          </>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  {status(row) && (
+                    <span class:list={['pip', `pip-${lifecycleTone(row.lifecycle)}`, 'erow-pip']}>
+                      {lifecycleLabel(row.lifecycle)}
+                    </span>
+                  )}
+                  {row.thumb && (
+                    <Image
+                      class="erow-thumb"
+                      src={row.thumb}
+                      alt=""
+                      widths={[56, 112]}
+                      sizes="56px"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  )}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
-  ))
+  )
 }
 
 <style>
-  .erecord.is-year + .erecord.is-year {
-    margin-top: var(--head-after);
+  /* The month column follows the list's own width, not the window's: the same rows sit in a full
+     page section and in a narrower profile column. */
+  .erecord {
+    container-type: inline-size;
   }
 
-  .erecord-year {
-    margin-bottom: var(--s-4);
+  .emonth + .emonth {
+    margin-top: var(--s-7);
+  }
+
+  .emonth-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin-bottom: var(--s-3);
+  }
+
+  /* A label over its rows, not a row: sans 600 at the small size, one step under the heading
+     that names the list (the section's h2, or a part's serif h3). */
+  .emonth-name {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: var(--t-small);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: 0;
+    color: var(--ink-2);
+  }
+
+  .emonth-count {
+    margin: 0;
+    font-size: var(--t-small);
+    color: var(--ink-3);
   }
 
   .erows {
@@ -129,57 +210,63 @@ const groups: { year?: string; rows: Row[] }[] = events
 
   /* A list that ends its section: the hairline that follows (the next section's or the
      footer's) closes it, so the last row draws none and the two lines never stack. */
-  :global(.section-body) > .erecord:last-child .erows li:last-child,
-  :global(.section-body > .archive:last-child) > .erecord:last-child .erows li:last-child {
+  :global(.section-body) > .erecord:last-child .emonth:last-child li:last-child,
+  :global(.section-body > .archive:last-child)
+    > .erecord:last-child
+    .emonth:last-child
+    li:last-child,
+  :global(.section-body > .archive:last-child > .archive-part:last-child)
+    > .erecord
+    .emonth:last-child
+    li:last-child {
     border-bottom: 0;
   }
 
-  /* A list that ends a band (sunk or raised): the last row's 12px hover padding already sits
-     below the plate, so the band's padding is counted from the plate, not from the hairline.
-     Not on paper: there the next hairline (a Section's or the footer's) needs the full gap. */
+  /* A list that ends a band (sunk or raised): the last row's 12px padding already sits below
+     its text, so the band's padding is counted from there, not from the row's edge. Not on
+     paper: there the next hairline (a Section's or the footer's) needs the full gap. */
   :global(:is(.is-sunk, .is-raised) > .section-body) > .erecord:last-child,
-  :global(:is(.is-sunk, .is-raised) > .section-body > .archive:last-child) > .erecord:last-child {
+  :global(:is(.is-sunk, .is-raised) > .section-body > .archive:last-child) > .erecord:last-child,
+  :global(
+      :is(.is-sunk, .is-raised) > .section-body > .archive:last-child > .archive-part:last-child
+    )
+    > .erecord {
     margin-bottom: -12px;
   }
 
   .erow {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
+    /* The day, the text, then a status word (still to come) or a photo (over): never both. */
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
     align-items: center;
-    gap: 18px;
+    column-gap: 18px;
+    min-height: 80px;
     padding: 12px;
     margin-inline: -12px;
     color: inherit;
     text-decoration: none;
-    border-radius: var(--radius-sm);
-    position: relative;
-    isolation: isolate;
-    transition: opacity var(--dur-2) var(--ease-out);
+    border-radius: var(--radius-xs);
   }
 
-  /* The hover fill fades in as a layer's opacity (compositor only), not a background repaint. */
-  .erow::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: var(--paper-raised);
-    opacity: 0;
-    transition: opacity var(--dur-1) var(--ease-out);
+  .erow-date {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    font-variant-numeric: tabular-nums;
   }
 
-  .erow:hover::before {
-    opacity: 1;
+  .erow-day {
+    font-family: var(--font-title);
+    font-size: var(--t-title);
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--ink);
   }
 
-  .erow-plate {
-    display: block;
-    width: 56px;
-    height: 56px;
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    background: var(--paper-raised-2);
+  .erow-wd {
+    font-size: var(--t-small);
+    line-height: 1.2;
+    color: var(--ink-3);
   }
 
   .erow-text {
@@ -200,37 +287,81 @@ const groups: { year?: string; rows: Row[] }[] = events
 
   .erow:hover .erow-title {
     text-decoration: underline;
+    text-decoration-color: var(--clay);
     text-decoration-thickness: 1px;
-    text-underline-offset: 0.18em;
+    text-underline-offset: 0.22em;
   }
 
   .erow-meta {
     font-size: var(--t-small);
+    line-height: 1.45;
     color: var(--ink-3);
+  }
+
+  /* What a held event left: a shade stronger than the city, so the rows worth opening show. */
+  .erow-shows {
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .erow-thumb {
+    display: block;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-xs);
+    object-fit: cover;
+    background: var(--paper-raised-2);
   }
 
   @media (max-width: 639px) {
     .erow {
-      grid-template-columns: 56px minmax(0, 1fr);
+      grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+      column-gap: 14px;
       row-gap: 6px;
+    }
+
+    .erow-thumb {
+      width: 48px;
+      height: 48px;
     }
 
     .erow-pip {
       grid-column: 2;
+      grid-row: 2;
     }
   }
 
-  @media (min-width: 900px) {
-    .erecord.is-year {
+  @container (min-width: 720px) {
+    .emonth {
       display: grid;
       grid-template-columns: 11rem minmax(0, 1fr);
       gap: var(--s-6);
       align-items: start;
     }
 
-    .erecord-year {
+    .emonth-head {
+      display: grid;
+      gap: 2px;
       margin: 0;
-      padding-top: 12px;
+      padding-top: 16px;
+    }
+
+    /* With the month beside its rows, the months run on as one list: one line between two
+       months, the stronger rule, instead of a closing and an opening hairline with a gap. */
+    .emonth + .emonth {
+      margin-top: 0;
+    }
+
+    .emonth:has(+ .emonth) li:last-child {
+      border-bottom: 0;
+    }
+
+    .emonth + .emonth .erows {
+      border-top-color: var(--rule-strong);
+    }
+
+    .emonth + .emonth .emonth-head {
+      border-top: 1px solid var(--rule-strong);
     }
   }
 </style>
