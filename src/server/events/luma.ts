@@ -143,6 +143,30 @@ export function lumaHostFromDescription(description: string | undefined): string
   return match?.[1]?.trim() || undefined;
 }
 
+/**
+ * What the organiser wrote, without the block the feed wraps every description in.
+ *
+ * The block is `Get up-to-date information at: <url>`, an `Address:` paragraph and a
+ * `Hosted by <names>` line. The three functions above read it into the registration link, the
+ * address and the host; stored as the description, it became the event's About and its summary.
+ * The Claude Community feed sends nothing else (0 of 296 events on 14 December 2026, 0 of 317 in
+ * `luma-sample.ics`), so this is normally undefined. Anything else in the description is kept.
+ *
+ * The link line goes wherever it stands, since nobody writes it themselves. `Address:` and
+ * `Hosted by` go only where Luma puts them, at the end: an organiser might open a paragraph that way.
+ */
+export function lumaTextFromDescription(description: string | undefined): string | undefined {
+  if (!description) return undefined;
+  const parts = description
+    .replace(/\r\n?/g, '\n')
+    .split(/\n[ \t]*\n/)
+    .map((part) => part.trim())
+    .filter((part) => part && !/^Get up-to-date information at:\s*https?:\/\/\S+$/.test(part));
+  if (/^Hosted by [^\n]+$/.test(parts.at(-1) ?? '')) parts.pop();
+  if (/^Address:[ \t]*(?:\n|$)/.test(parts.at(-1) ?? '')) parts.pop();
+  return parts.join('\n\n') || undefined;
+}
+
 /** `ORGANIZER;CN="Xavier (최훈민)":MAILTO:…` → the display name. */
 function organizerName(event: IcsEvent): string | undefined {
   const cn = event.ORGANIZER?.params.CN;
@@ -194,7 +218,7 @@ export function normalizeLumaIcsEvent(event: IcsEvent): NormalizedEvent | null {
   return {
     externalId,
     title,
-    description,
+    description: lumaTextFromDescription(description),
     startsAt: start.date,
     endsAt: end?.date,
     dateOnly: start.dateOnly,
