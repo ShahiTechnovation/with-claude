@@ -2,15 +2,13 @@
 import * as staticData from '@/data';
 import type { RecordSelectors } from '@/data/selectors';
 import EventRecord from '@/components/EventRecord.astro';
-import { istDay } from '@/lib/datetime';
 import { lifecycleOf } from '@/lib/status';
 import { plural } from '@/lib/words';
 import type { CommunityEvent } from '@/data/types';
 
 /**
  * The event archive for city and ambassador pages: an optional heading, then the same rows as
- * /events/ (`EventRecord`), in the order chosen here. A list that holds both what is coming and
- * what has happened shows them as two parts, "Coming up" and "Past events", never one run.
+ * /events/ (`EventRecord`), flat, in the order chosen here.
  *
  * Status is computed per row at render time and never authored.
  */
@@ -52,19 +50,16 @@ const {
 const data = selectors ?? staticData;
 
 const now = new Date();
-// Still to come: a cancelled event goes by its date, so a call-off long past never heads the list.
-const ahead = (e: CommunityEvent) => {
-  const lifecycle = lifecycleOf(e, now);
-  return lifecycle === 'cancelled' ? e.date >= istDay(now) : lifecycle !== 'past';
-};
 
 function sortEvents(list: CommunityEvent[]): CommunityEvent[] {
   // Sorted by date, never by input order: callers pass lists in either direction.
   const newestFirst = (a: CommunityEvent, b: CommunityEvent) => b.date.localeCompare(a.date);
   if (order === 'chronological') return [...list].sort(newestFirst);
   // Upcoming ascending, then past descending — the useful order.
-  const upcoming = list.filter(ahead).sort((a, b) => a.date.localeCompare(b.date));
-  const past = list.filter((e) => !ahead(e)).sort(newestFirst);
+  const upcoming = list
+    .filter((e) => lifecycleOf(e, now) !== 'past')
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const past = list.filter((e) => lifecycleOf(e, now) === 'past').sort(newestFirst);
   return [...upcoming, ...past];
 }
 
@@ -75,18 +70,6 @@ const rows = limit ? all.slice(0, limit) : all;
 const remaining = all.length - rows.length;
 // On a city's own page every row would repeat that city.
 const showCity = !citySlug;
-const coming = rows.filter(ahead);
-const held = rows.filter((e) => !ahead(e));
-// Two parts only when there is something on each side; one kind needs no subheading.
-const parts =
-  coming.length > 0 && held.length > 0
-    ? [
-        { id: 'events-ahead', title: 'Coming up', events: coming },
-        { id: 'events-held', title: 'Past events', events: held },
-      ]
-    : [];
-// Under the page's h2: the parts are h3, and their months one below.
-const level = parts.length > 0 ? 'h4' : 'h3';
 ---
 
 <div class="archive">
@@ -113,25 +96,7 @@ const level = parts.length > 0 ? 'h4' : 'h3';
     )
   }
 
-  {
-    parts.length > 0 ? (
-      parts.map((part) => (
-        <section class="archive-part" aria-labelledby={part.id}>
-          <h3 class="t-h3 archive-part-head" id={part.id}>
-            {part.title}
-          </h3>
-          <EventRecord
-            events={part.events}
-            showCity={showCity}
-            selectors={selectors}
-            level={level}
-          />
-        </section>
-      ))
-    ) : (
-      <EventRecord events={rows} showCity={showCity} selectors={selectors} level={level} />
-    )
-  }
+  <EventRecord events={rows} showCity={showCity} selectors={selectors} />
 
   {
     remaining > 0 && (
@@ -155,14 +120,6 @@ const level = parts.length > 0 ? 'h4' : 'h3';
 </div>
 
 <style>
-  .archive-part + .archive-part {
-    margin-top: var(--head-after);
-  }
-
-  .archive-part-head {
-    margin: 0 0 var(--s-5);
-  }
-
   .archive-more {
     margin-top: var(--s-6);
   }

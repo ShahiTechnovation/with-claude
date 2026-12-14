@@ -13,7 +13,6 @@ import Base from '@/layouts/Base.astro';
 import Section from '@/components/Section.astro';
 import Hero from '@/components/Hero.astro';
 import EventFeature from '@/components/EventFeature.astro';
-import EventRecord from '@/components/EventRecord.astro';
 import CitiesBand from '@/components/home/CitiesBand.astro';
 import MadeWith from '@/components/home/MadeWith.astro';
 import PhotoStrip from '@/components/home/PhotoStrip.astro';
@@ -29,11 +28,6 @@ const selectors = getStatic();
 
 const now = new Date();
 const next = selectors.nextEvent(now);
-// Up to three more after it, soonest first; the feature's "All events" button leads to the rest.
-const later = selectors
-  .upcomingEvents(now)
-  .filter((event) => event.slug !== next?.slug)
-  .slice(0, 3);
 
 // The room under the hero: the lead photo of the held event with the most
 // projects (a stable sort keeps the newest first on a tie). The strip skips it.
@@ -117,16 +111,6 @@ const eventSchema = selectors.upcomingEvents(now).map((event) => ({
 
   <Section id="next" labelledby="next-heading" class="type-home">
     <EventFeature event={next} selectors={selectors} headingId="next-heading" />
-    {
-      later.length > 0 && (
-        <div class="next-more">
-          <h2 class="t-h3 next-more-head" id="later-heading">
-            Also coming up
-          </h2>
-          <EventRecord events={later} selectors={selectors} />
-        </div>
-      )
-    }
   </Section>
 
   <Section id="cities" tone="sunk" labelledby="cities-heading" class="type-home">
@@ -145,15 +129,3 @@ const eventSchema = selectors.upcomingEvents(now).map((event) => ({
     <JoinBand />
   </Section>
 </Base>
-
-<style>
-  /* The rest of what is coming, under the feature: the record's own rows under a part heading,
-     drawn like the city page's "Coming up". */
-  .next-more {
-    margin-top: var(--head-after);
-  }
-
-  .next-more-head {
-    margin: 0 0 var(--s-5);
-  }
-</style>
