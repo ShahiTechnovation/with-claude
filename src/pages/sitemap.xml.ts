@@ -57,6 +57,8 @@ const STATIC_PATHS = [
   '/projects/',
   '/events/',
   '/gallery/',
+  '/speakers/',
+  '/sponsors/',
   '/cities/',
   '/ambassadors/',
   '/record/',

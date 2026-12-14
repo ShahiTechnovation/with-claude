@@ -373,6 +373,30 @@ export interface Story extends RecordBase {
 }
 
 // =========================================================================
+// SPEAKERS
+// =========================================================================
+
+/**
+ * Someone who has spoken at a community event. Listed on `/speakers/`.
+ *
+ * Kept apart from `Builder` on purpose: a speaker's position and LinkedIn are
+ * editorial details for one page, not a member profile. Every optional field
+ * that is left out is simply not shown — the page never fills a gap.
+ */
+export interface Speaker {
+  slug: string;
+  name: string;
+  /** Current role and organisation, e.g. "Software Engineer, Acme". */
+  position?: string;
+  /** The full https://www.linkedin.com/in/… profile URL. */
+  linkedin?: string;
+  /** A photo key relative to `src/assets`, e.g. `speakers/aniket-sahu.jpg`. */
+  image?: string;
+  /** The events they spoke at. Each must be a published event slug. */
+  eventSlugs: string[];
+}
+
+// =========================================================================
 // SUPPORTING RECORDS
 // =========================================================================
 

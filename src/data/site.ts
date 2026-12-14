@@ -49,6 +49,17 @@ export const socials: SocialLink[] = [
   { label: 'LinkedIn', url: 'https://www.linkedin.com/company/theoriginguild' },
 ];
 
+/**
+ * Where a would-be sponsor or supporter reaches the organisers, from `/sponsors/`.
+ *
+ * TODO: paste the Tally form link into `url` (https://tally.so/r/…). While it is
+ * empty the page says the form is coming soon instead of showing a dead button.
+ */
+export const sponsorContact: { url: string; label: string } = {
+  url: '',
+  label: 'Reach out to us',
+};
+
 /** The channel where the community actually talks. Used as a real fallback. */
 export const communityChannel = {
   label: 'Telegram',

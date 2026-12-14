@@ -1,0 +1,191 @@
+---
+import { Image } from 'astro:assets';
+import Base from '@/layouts/Base.astro';
+import Section from '@/components/Section.astro';
+import PageIntro from '@/components/PageIntro.astro';
+import { getStatic, speakers } from '@/data';
+import { asset } from '@/lib/images';
+import { itemListSchema, titles, trail } from '@/lib/seo';
+import { initials, plural } from '@/lib/words';
+
+/**
+ * SPEAKERS — everyone who has spoken at a community event, from every city.
+ *
+ * The record is `src/data/speakers.ts`. A field that is not filled in is not
+ * shown: no photo falls back to initials, and no position or LinkedIn leaves
+ * that line out. Nothing on this page is padded.
+ */
+const selectors = getStatic();
+
+const cards = speakers.map((speaker) => ({
+  speaker,
+  portrait: asset(speaker.image),
+  // A slug that is not a published event fails the build here, not quietly on the page.
+  events: speaker.eventSlugs.map((slug) => {
+    const event = selectors.publicEvents.find((e) => e.slug === slug);
+    if (!event) throw new Error(`Speaker ${speaker.slug}: no published event "${slug}".`);
+    return event;
+  }),
+}));
+
+const description = `The ${plural(speakers.length, 'person', 'people')} who have spoken at Claude community events across India.`;
+---
+
+<Base
+  title="Speakers"
+  seoTitle={titles.speakers()}
+  description={description}
+  active="/speakers"
+  breadcrumbs={trail({ name: 'Speakers', href: '/speakers' })}
+  schema={[
+    itemListSchema(
+      speakers.map((s) => ({ name: s.name, href: `/speakers/#${s.slug}` })),
+      'Speakers at Claude community events in India',
+    ),
+  ]}
+>
+  <PageIntro title="Speakers.">
+    <p>The people who have taken the stage at our events so far.</p>
+  </PageIntro>
+
+  <Section id="speakers" labelledby="speakers-heading">
+    <div class="section-head">
+      <h2 id="speakers-heading">Who has spoken.</h2>
+      <p class="lead">Workshops, talks and demos, from every city in the record.</p>
+    </div>
+
+    <ul class="speakers">
+      {
+        cards.map(({ speaker, portrait, events }) => (
+          <li class="speaker" id={speaker.slug}>
+            <span class="portrait" aria-hidden="true">
+              {portrait ? (
+                <Image
+                  src={portrait}
+                  alt=""
+                  widths={[96, 192, 288]}
+                  sizes="96px"
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                initials(speaker.name)
+              )}
+            </span>
+
+            <div class="body">
+              <h3 class="name t-title">{speaker.name}</h3>
+              {speaker.position && <p class="position">{speaker.position}</p>}
+              {speaker.linkedin && (
+                <a class="linkedin" href={speaker.linkedin} target="_blank" rel="noopener">
+                  LinkedIn <span aria-hidden="true">↗</span>
+                  <span class="visually-hidden">{`: ${speaker.name}`}</span>
+                </a>
+              )}
+            </div>
+
+            {events.length > 0 && (
+              <p class="spoke small">
+                <span>Spoke at </span>
+                {events.map((event, i) => (
+                  <>
+                    {i > 0 && ', '}
+                    <a href={`/events/${event.slug}/`}>{event.title}</a>
+                  </>
+                ))}
+              </p>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+  </Section>
+</Base>
+
+<style>
+  .speakers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-6);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  @media (min-width: 40rem) {
+    .speakers {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .speakers {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .speaker {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: var(--s-4);
+    padding: var(--s-6);
+    text-align: center;
+    background: var(--paper-raised);
+    border: var(--border-hair) solid var(--rule);
+    border-radius: var(--radius-md);
+    scroll-margin-top: calc(var(--nav-h) + var(--s-4));
+  }
+
+  /* The builder index's portrait, at twice the size. */
+  .portrait {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 96px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--paper-raised-2);
+    border: 1px solid var(--rule-strong);
+    color: var(--ink);
+    font-family: var(--font-title);
+    font-size: var(--t-title);
+    font-weight: 600;
+  }
+
+  .portrait :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .body {
+    display: grid;
+    gap: var(--s-2);
+    justify-items: center;
+    min-width: 0;
+  }
+
+  .name {
+    margin: 0;
+  }
+
+  .position {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: var(--t-small);
+  }
+
+  .linkedin {
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--clay);
+  }
+
+  .spoke {
+    margin: 0;
+    padding-top: var(--s-4);
+    width: 100%;
+    border-top: var(--border-hair) solid var(--rule);
+  }
+</style>

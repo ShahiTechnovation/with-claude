@@ -1,0 +1,177 @@
+---
+import Base from '@/layouts/Base.astro';
+import Section from '@/components/Section.astro';
+import PageIntro from '@/components/PageIntro.astro';
+import { partners, site, sponsorContact } from '@/data';
+import { titles, trail } from '@/lib/seo';
+
+/**
+ * SPONSORS — who supports the community, and how to join them.
+ *
+ * The Anthropic line is worded so `site.affiliation` stays true: Anthropic
+ * supports events through its ambassador programme; it does not run, own or
+ * endorse this site. Keep it that way, and keep Anthropic out of the
+ * structured data (no `sponsor`), as Base.astro and the README require.
+ *
+ * The reach-out link is `sponsorContact.url` in `src/data/site.ts`.
+ */
+const description =
+  'Who supports Claude community events in India, and how your organisation can sponsor or help.';
+
+const ways = [
+  'A venue for a meetup, workshop or build day',
+  'Food and drinks for the room',
+  'Prizes, credits or tools for builders',
+  'Mentors, judges or speakers from your team',
+];
+
+const publicPartners = partners.filter((p) => p.status === 'published');
+---
+
+<Base
+  title="Sponsors"
+  seoTitle={titles.sponsors()}
+  description={description}
+  active="/sponsors"
+  breadcrumbs={trail({ name: 'Sponsors', href: '/sponsors' })}
+>
+  <PageIntro title="Sponsors.">
+    <p>The people and organisations who make our events possible.</p>
+  </PageIntro>
+
+  <Section id="support" labelledby="support-heading">
+    <div class="two">
+      <div>
+        <h2 id="support-heading">Who supports us.</h2>
+        <p class="lead">
+          Our events are supported by Anthropic through the Claude Community Ambassador programme.
+        </p>
+        <p class="small note">{site.affiliation}</p>
+      </div>
+
+      {
+        publicPartners.length > 0 && (
+          <ul class="partners" aria-label="Community partners">
+            {publicPartners.map((partner) => (
+              <li class="partner">
+                <span class="partner-name t-title">
+                  {partner.url ? (
+                    <a href={partner.url} target="_blank" rel="noopener">
+                      {partner.name}
+                    </a>
+                  ) : (
+                    partner.name
+                  )}
+                </span>
+                <span class="partner-role">{partner.role}</span>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </div>
+  </Section>
+
+  <Section id="sponsor" tone="sunk" labelledby="sponsor-heading">
+    <div class="two">
+      <div>
+        <h2 id="sponsor-heading">Support the community.</h2>
+        <p class="lead">
+          If you would like to sponsor an event or help in any other way, reach out to us.
+        </p>
+        {
+          sponsorContact.url ? (
+            <a class="btn btn-primary cta" href={sponsorContact.url} target="_blank" rel="noopener">
+              <span>{sponsorContact.label}</span>
+              <span class="arrow" aria-hidden="true">
+                ↗
+              </span>
+            </a>
+          ) : (
+            <p class="small cta">The contact form is coming soon.</p>
+          )
+        }
+      </div>
+
+      <ul class="ways" aria-label="Ways to help">
+        {ways.map((way) => <li class="way">{way}</li>)}
+      </ul>
+    </div>
+  </Section>
+</Base>
+
+<style>
+  /* minmax(0, 1fr): an auto track grows to the longest word of a 48px h2. */
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-8);
+  }
+
+  .two h2 {
+    max-width: 14ch;
+  }
+
+  .two .lead {
+    margin-top: var(--head-gap);
+    max-width: 44ch;
+  }
+
+  .note {
+    margin-top: var(--s-4);
+    max-width: 52ch;
+  }
+
+  .cta {
+    margin-top: var(--s-6);
+  }
+
+  .partners,
+  .ways {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .partners {
+    border-top: var(--border-hair) solid var(--rule);
+  }
+
+  .partner {
+    display: grid;
+    gap: var(--s-2);
+    padding-block: var(--s-5);
+    border-bottom: var(--border-hair) solid var(--rule);
+  }
+
+  .partner-role {
+    font-size: var(--t-small);
+    color: var(--ink-3);
+  }
+
+  .way {
+    padding-block: var(--s-4);
+    border-bottom: var(--border-hair) solid var(--rule);
+    color: var(--ink-2);
+  }
+
+  /* The last band meets the footer, as on /about. */
+  :global(#sponsor) {
+    padding-bottom: calc(var(--section-y) / 2);
+  }
+
+  @media (max-width: 59.99rem) {
+    .way:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+  }
+
+  @media (min-width: 60rem) {
+    .two {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--s-10);
+      align-items: start;
+    }
+  }
+</style>

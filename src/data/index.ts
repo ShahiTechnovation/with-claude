@@ -16,6 +16,7 @@ import { RecordSelectors } from './selectors';
 import type { LeaderboardWindow } from '@/lib/leaderboard';
 
 export * from './site';
+export { speakers } from './speakers';
 export type * from './types';
 export { activeSource } from './dataset';
 export type { DataSourceName, RecordSet } from './source';
