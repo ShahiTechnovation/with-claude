@@ -89,24 +89,25 @@ everything `requestRebuild()` logs or returns.
 Measured on 1 Dec 2026, the first day `requestRebuild()` had a real hook to call, on two rebuilds
 started by hand. The nightly cron, run once by hand: about 2 minutes from the hook call to the new
 deployment holding the domain. The same hook called with `curl`: `201` after 9.14 seconds. Both
-were rebuilds of a commit whose smoke check had already passed, and both were promoted without
-waiting for a new smoke run. These are one day's figures. A hook slower than 20 seconds is still
+were rebuilds of a commit that had already passed its checks, and both were promoted without
+waiting for a new run. These are one day's figures. A hook slower than 20 seconds is still
 reported as unreachable, and the function log then has `[rebuild] …: unreachable`.
 
 ## Takedowns
 
 A takedown is no longer bounded at 60 seconds. It disappears from the public pages after **one
 rebuild**: the urgent request starts a build at once, the build reads the database (where the
-record is already hidden) and writes no file for it, and the new deployment is promoted. The smoke
-check gates the first build of a commit. On 1 Dec 2026 a rebuild of a commit whose check had
-already passed was promoted when its build finished, without a new smoke run, and held the domain
+record is already hidden) and writes no file for it, and the new deployment is promoted. The
+`check` Deployment Check gates the first build of a commit; `smoke` is not imported as a
+Deployment Check, so it gates nothing. On 1 Dec 2026 a rebuild of a commit whose checks had
+already passed was promoted when its build finished, without a new run, and held the domain
 about 2 minutes after the hook call ("The hook call" above has the measurement). That is one day's
 observation, on rebuilds started by hand: no takedown was timed.
 
 A failed build blocks every update, takedowns included, until it is fixed. The old deployment
 stays up. So does anything else that stops a build: the database locked or out of quota, or the
-deploy hook deleted. A failing smoke check stops the first build of a commit from going live; the
-rebuilds of 1 Dec 2026, of a commit that had already passed, did not wait for one.
+deploy hook deleted. A failing `check` stops the first build of a commit from going live; the
+rebuilds of 1 Dec 2026, of a commit that had already passed, did not wait for it again.
 
 One of those the moderator is told at once. When a takedown's call to the hook is refused, cannot
 be reached, or there is no hook, the record is still hidden in the database, and the moderator's
@@ -148,8 +149,9 @@ build can run is the owner's decision and is not settled here.
 - **Old deployments stay readable.** Every past deployment keeps its own `*.vercel.app` address and
   goes on serving the pages it was built with, a taken-down record included. When the pages were
   rendered on demand, those addresses read the database and a takedown reached them. They no
-  longer do. Deployment Protection has to cover the generated production addresses, not only
-  previews; that is a setting in Vercel and cannot be checked from this repository.
+  longer do. Both projects use Standard Protection, which keeps every generated `*.vercel.app`
+  address, production ones included, behind Vercel Authentication; only the production domains
+  are public. That is a Vercel setting, checked on 2026-12-12; this repository cannot check it.
 - The function bundle of each deployment holds the build snapshot (`.astro/dataset.json`), which
   includes builders' `ownerMemberId` values. It is not served. Build Logs and Source Protection
   keeps it from being downloaded with the deployment's source.

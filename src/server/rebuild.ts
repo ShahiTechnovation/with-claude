@@ -73,8 +73,9 @@
  *             next request. The run's writes are saved, and like any skip it
  *             rides the next rebuild, at the latest the nightly one. The two
  *             nightly syncs run at 21:15 and 21:45 UTC and the nightly cron
- *             at 22:30, and Hobby fires each inside its own hour, so theirs
- *             is the same night's build. One that goes ahead waits for the
+ *             at 22:30. Hobby only promises the hour; in practice each fires
+ *             a fixed delay late (the events sync at about 21:47, the nightly
+ *             at about 23:13), so theirs is the same night's build. One that goes ahead waits for the
  *             hook as long as the run has left, 20 seconds at most.
  *   nightly   always calls. Its wait is cut to what is left of the run,
  *             and never below `MIN_HOOK_MS`, enough to send the request

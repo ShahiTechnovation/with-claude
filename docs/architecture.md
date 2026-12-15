@@ -261,6 +261,9 @@ or touch the database — all of that is `sync.ts`, once, for every source.
 
 - `LumaIcsSource` — the public feed. **Running.**
 - `LumaApiSource` — `create()` returns `null` without `LUMA_API_KEY`. Inert.
+  **Do not set `LUMA_API_KEY`** while `configuredEventSources()` adds the
+  API source next to the ICS feed rather than instead of it: both would run
+  and every event would be promoted twice.
 - `ManualEventSource` — in-memory; also what the webhook and the tests use.
 
 `FetchResult.complete` is the most dangerous field in the system. `sync.ts`
@@ -599,24 +602,31 @@ beside it marked `manual`, which is what makes it survive the next sync.
 
 ## 9. Scheduled work
 
-`vercel.json`, both **daily** — Hobby runs cron daily only, and an hourly
+`vercel.json`, all four **daily** — Hobby runs cron daily only, and an hourly
 expression there does not produce hourly runs:
 
-| path                    | UTC     | why                                      |
-| ----------------------- | ------- | ---------------------------------------- |
-| `/api/cron/events-sync` | `45 21` | fetch and reconcile the feed             |
-| `/api/cron/rebuild`     | `30 22` | deploy hook, so prerendered pages see it |
+| path                          | UTC     | observed      | why                                          |
+| ----------------------------- | ------- | ------------- | -------------------------------------------- |
+| `/api/cron/baserow-reconcile` | `15 21` | —             | full Baserow scan; a no-op while sync is off |
+| `/api/cron/events-sync`       | `45 21` | about 21:47   | fetch and reconcile the feed                 |
+| `/api/cron/rebuild`           | `30 22` | about 23:13   | deploy hook, so prerendered pages see it     |
+| `/api/cron/db-backup`         | `45 22` | 22:56 (first) | encrypted backup, `docs/runbook-backups.md`  |
+
+Hobby only promises the hour. In practice each job fires a fixed delay after
+its schedule, the same every night: since at least 8 December 2026 the events
+sync has run at about 21:47 UTC and the nightly rebuild at about 23:13 UTC,
+judging by the deploy-hook builds each one starts. The backup's first run
+arrived at 22:56.
 
 Writing an event to Neon does not put a page on the CDN, so a sync that
-changed a public record asks for a rebuild itself. It cannot rely on running
-before the nightly one: Hobby crons fire anywhere inside an hour. The feed
-itself advertises `REFRESH-INTERVAL:PT12H`, so daily is well within what it
-asks for.
+changed a public record asks for a rebuild itself rather than counting on the
+nightly one coming after it. The feed itself advertises
+`REFRESH-INTERVAL:PT12H`, so daily is well within what it asks for.
 
 Every rebuild goes through `requestRebuild()` (`src/server/rebuild.ts`), which
 limits how often the deploy hook is called. `docs/caching.md` has the rules.
 
-Both routes require `Authorization: Bearer $CRON_SECRET`. **No secret
+Every cron route requires `Authorization: Bearer $CRON_SECRET`. **No secret
 configured is a 503, not a bypass** — an open endpoint that hammers a
 third-party feed and writes to production is not something to leave open
 because a variable was forgotten.

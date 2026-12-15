@@ -157,5 +157,6 @@ rotation:
    emails in it.
 6. Add a line below.
 
-| Date | Backup | Tables / rows | Result | By  |
-| ---- | ------ | ------------- | ------ | --- |
+| Date       | Backup                     | Tables / rows | Result   | By            |
+| ---------- | -------------------------- | ------------- | -------- | ------------- |
+| 2026-12-15 | 2026-12-14T22:56Z, d65ee6e | 48 / 2,989    | Verified | Vishal + crew |

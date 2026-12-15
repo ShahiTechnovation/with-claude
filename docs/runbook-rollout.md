@@ -1,9 +1,13 @@
 # Rollout and rollback runbook
 
-> The record of the 0014–0016 rollout. For any production database change now,
-> follow [`runbook-database-changes.md`](runbook-database-changes.md). Do not
-> point a preview's `DATABASE_URL` at a branch as step 1 below says: on
-> `with-claude` that entry is shared with Production.
+> **Superseded. Do not follow this file.** Everything below is the historical
+> record of the 0014–0016 rollout, written before it ran. Those migrations are
+> applied: production's ledger matched `main` through 0022 on 2026-12-15. Its
+> rollout steps, outstanding table and environment advice are out of date.
+> For any production database change, follow
+> [`runbook-database-changes.md`](runbook-database-changes.md). Previews now
+> use the Neon `staging` branch, so do not repoint a preview's `DATABASE_URL`
+> as step 1 below says.
 
 Nothing in this branch has been deployed or migrated against the shared Neon
 database. Every production step below needs an explicit go-ahead from the

@@ -882,7 +882,8 @@ export async function syncSource(
    * withdrew, gave a host or gave an end time shows after a rebuild. A quiet
    * run (the usual night: every row unchanged) asks for none. This is also
    * why the sync no longer has to finish before the nightly rebuild starts:
-   * Hobby crons fire anywhere inside an hour, and a sync that lands after it
+   * Hobby crons only promise the hour (in practice a fixed delay: about 21:47
+   * UTC for this run, 23:13 for the nightly), and a sync that lands after it
    * asks for its own.
    */
   if (promotedNow + summary.withdrawn + summary.hostsMatched + endTimesFilled > 0) {
