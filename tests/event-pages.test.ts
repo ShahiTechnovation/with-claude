@@ -79,6 +79,14 @@ describe('the event pages', () => {
   });
 
   /** One photo row without its file (applied before the deploy, or a file since dropped) is not a 500. */
+  // As on /gallery/: the alt text stays on the image for screen readers, and nothing is printed
+  // under it (Vishal, 15 Dec 2026).
+  it('shows the photos without captions', () => {
+    const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
+    expect(page).toContain('alt={photo.alt}');
+    expect(page).not.toContain('<figcaption');
+  });
+
   it('leaves out a photo whose file is missing, and logs it, instead of failing the page', () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
     // Since batch 037 the guard lives in the helper the page reads its photos from.
