@@ -20,30 +20,17 @@ import type { Speaker } from './types';
  * Nothing is invented: leave a field out until the real value is known. A
  * missing photo shows initials, and a missing company, role or link is not shown.
  *
- * PLACEHOLDERS (all to be replaced before launch):
- *
- *  · `PLACEHOLDER.company`, `.role`, `.linkedin` and `.x` stand in for details
- *    not collected yet, so every tile shows its company, role and both icons.
- *    The links go to the LinkedIn and X home pages. Swap each for the real
- *    value; search this file for `PLACEHOLDER` to find what is left.
- *  · The entries marked `placeholder: true` at the end only hold the grid's
- *    shape. Each shows a silhouette. Replace one with a real speaker for each
- *    person you add, and delete the rest.
+ * PLACEHOLDERS (to be replaced before launch): `PLACEHOLDER.company`,
+ * `.role` and `.x` stand in for details not collected yet, so every tile shows
+ * its company, role and both icons (the X icon goes to the X home page). Swap
+ * each for the real value; search this file for `PLACEHOLDER` to find what is
+ * left. A speaker with `placeholder: true` is drawn as a silhouette stand-in.
  */
 const PLACEHOLDER = {
   company: 'Company',
   role: 'Role',
-  linkedin: 'https://www.linkedin.com/',
   x: 'https://x.com/',
 } as const;
-
-const placeholder = (n: number): Speaker => ({
-  slug: `placeholder-${n}`,
-  name: 'Speaker name',
-  ...PLACEHOLDER,
-  eventSlugs: [],
-  placeholder: true,
-});
 
 export const speakers: Speaker[] = [
   {
@@ -51,9 +38,9 @@ export const speakers: Speaker[] = [
     name: 'Aniket Sahu',
     company: PLACEHOLDER.company,
     role: PLACEHOLDER.role,
-    linkedin: PLACEHOLDER.linkedin,
+    linkedin: 'https://www.linkedin.com/in/aniketsahu115/',
     x: PLACEHOLDER.x,
-    // image: 'speakers/aniket-sahu.jpg',
+    image: 'speakers/aniket-sahu.png',
     eventSlugs: ['claude-code-workshop'],
   },
   {
@@ -61,12 +48,90 @@ export const speakers: Speaker[] = [
     name: 'Vishal Kumar',
     company: PLACEHOLDER.company,
     role: PLACEHOLDER.role,
-    linkedin: PLACEHOLDER.linkedin,
+    linkedin: 'https://www.linkedin.com/in/vishal4743/',
     x: PLACEHOLDER.x,
-    // image: 'speakers/vishal-kumar.jpg',
+    image: 'speakers/vishal-kumar.png',
     eventSlugs: ['claude-code-workshop'],
   },
-
-  // TODO: replace these with real speakers, then delete what is left.
-  ...[1, 2, 3, 4, 5, 6, 7, 8].map(placeholder),
+  {
+    slug: 'arun-pratap-singh-chandel',
+    name: 'Arun Pratap Singh Chandel',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/arun-pratap-singh-chandel-7aa101259/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/arun-pratap-singh-chandel.png',
+    eventSlugs: [],
+  },
+  {
+    slug: 'rahul-sharma',
+    name: 'Rahul Sharma',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/raooll/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/rahul-sharma.jpeg',
+    eventSlugs: [],
+  },
+  {
+    slug: 'aayushi-jain',
+    name: 'Aayushi Jain',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/a17jain/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/aayushi-jain.jpeg',
+    eventSlugs: [],
+  },
+  {
+    slug: 'aishwarya-murli',
+    name: 'Aishwarya Murli',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/rudrakanya/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/aishwarya-murli.jpeg',
+    eventSlugs: [],
+  },
+  {
+    slug: 'aviraj-khare',
+    name: 'Aviraj Khare',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/avirajkhare00/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/aviraj-khare.png',
+    // Demonstrated an agent build at the Claude Code Workshop (see its event description).
+    eventSlugs: ['claude-code-workshop'],
+  },
+  {
+    slug: 'laksh-sadhwani',
+    name: 'Laksh Sadhwani',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/sadhwanilaksh/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/laksh-sadhwani.png',
+    eventSlugs: [],
+  },
+  {
+    slug: 'prakhar-tripathi',
+    name: 'Prakhar Tripathi',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/prakhar-tripathi-34953a18b/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/prakhar-tripathi.png',
+    eventSlugs: [],
+  },
+  {
+    slug: 'siddharth-rajput',
+    name: 'Siddharth Rajput',
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: 'https://www.linkedin.com/in/siddharthrajput09/',
+    x: PLACEHOLDER.x,
+    image: 'speakers/siddharth-rajput.jpeg',
+    eventSlugs: [],
+  },
 ];

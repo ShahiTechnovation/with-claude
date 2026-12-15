@@ -323,11 +323,31 @@ const description = `The ${plural(real.length, 'speaker')} who have taken the st
     letter-spacing: -0.02em;
   }
 
+  /* Over a photo, a soft shade across the top keeps the light icons readable on
+     any picture, bright walls and skies included. */
+  .tile:has(:global(.photo))::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: 34%;
+    background: linear-gradient(to bottom, rgb(20 20 19 / 0.6), transparent);
+    pointer-events: none;
+  }
+
+  .tile:has(:global(.photo)) .social {
+    color: #faf9f5;
+  }
+
+  .tile:has(:global(.photo)) .social:hover {
+    color: var(--clay);
+  }
+
   .socials {
     position: absolute;
     top: 12px;
     right: 12px;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     gap: 4px;
   }
