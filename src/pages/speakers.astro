@@ -1,0 +1,409 @@
+---
+import { Image } from 'astro:assets';
+import Base from '@/layouts/Base.astro';
+import { getStatic, speakers } from '@/data';
+import { asset } from '@/lib/images';
+import { itemListSchema, titles, trail } from '@/lib/seo';
+import { initials, plural } from '@/lib/words';
+
+/**
+ * SPEAKERS — everyone who has spoken at a community event, from every city.
+ *
+ * A photo header, then a grid of tall speaker tiles in the conference-page
+ * pattern: photo on a dotted ground with the social links in its corner, then
+ * name, company and role in capitals. The record is `src/data/speakers.ts`.
+ * A real speaker with no photo shows initials; a placeholder shows a silhouette.
+ */
+const selectors = getStatic();
+
+// A real room from the record: a speaker at the lectern, Build Day (vol. 14).
+const heroPhoto = asset('events/vol14-13.jpg');
+
+// A slug that is not a published event fails the build here, not quietly on the page.
+for (const speaker of speakers) {
+  for (const slug of speaker.eventSlugs) {
+    if (!selectors.publicEvents.some((e) => e.slug === slug))
+      throw new Error(`Speaker ${speaker.slug}: no published event "${slug}".`);
+  }
+}
+
+const real = speakers.filter((s) => !s.placeholder);
+const cards = speakers.map((speaker) => ({ speaker, portrait: asset(speaker.image) }));
+
+const description = `The ${plural(real.length, 'speaker')} who have taken the stage at Claude community events across India.`;
+---
+
+<Base
+  title="Speakers"
+  seoTitle={titles.speakers()}
+  description={description}
+  active="/speakers"
+  breadcrumbs={trail({ name: 'Speakers', href: '/speakers' })}
+  schema={[
+    itemListSchema(
+      real.map((s) => ({ name: s.name, href: `/speakers/#${s.slug}` })),
+      'Speakers at Claude community events in India',
+    ),
+  ]}
+>
+  <header class="hero">
+    {
+      heroPhoto && (
+        <Image
+          class="hero-photo"
+          src={heroPhoto}
+          alt=""
+          widths={[800, 1400, 2000]}
+          sizes="100vw"
+          loading="eager"
+          fetchpriority="high"
+        />
+      )
+    }
+    <div class="hero-veil" aria-hidden="true"></div>
+
+    <div class="container hero-inner">
+      <h1 class="hero-title">Our speakers</h1>
+      <p class="hero-lede">
+        Meet the people who have taken the stage at our events, and stay tuned for more.
+      </p>
+      <a class="btn btn-primary hero-cta" href="/community/#involved">
+        <span>Apply to be a speaker</span>
+      </a>
+    </div>
+  </header>
+
+  <section class="speakers-section" aria-label="Speakers">
+    <div class="container">
+      <ul class="grid">
+        {
+          cards.map(({ speaker, portrait }) => (
+            <li
+              class:list={['speaker', { 'is-placeholder': speaker.placeholder }]}
+              id={speaker.slug}
+            >
+              <div class="tile">
+                {portrait ? (
+                  <Image
+                    class="photo"
+                    src={portrait}
+                    alt={speaker.name}
+                    widths={[260, 400, 560, 800]}
+                    sizes="(min-width: 1200px) 260px, (min-width: 960px) 25vw, (min-width: 640px) 33vw, 50vw"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : speaker.placeholder ? (
+                  <svg class="silhouette" viewBox="0 0 200 225" aria-hidden="true">
+                    <circle cx="100" cy="88" r="44" />
+                    <path d="M14 225c0-58 38-88 86-88s86 30 86 88z" />
+                  </svg>
+                ) : (
+                  <span class="initials" aria-hidden="true">
+                    {initials(speaker.name)}
+                  </span>
+                )}
+
+                {(speaker.x || speaker.linkedin) && (
+                  <span class="socials">
+                    {speaker.x && (
+                      <a href={speaker.x} target="_blank" rel="noopener" class="social">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3zm-1.08 16.17h1.7L7.4 4.74H5.58l11.09 14.43z"
+                          />
+                        </svg>
+                        <span class="visually-hidden">{`${speaker.name} on X`}</span>
+                      </a>
+                    )}
+                    {speaker.linkedin && (
+                      <a href={speaker.linkedin} target="_blank" rel="noopener" class="social">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect
+                            x="3.5"
+                            y="3.5"
+                            width="17"
+                            height="17"
+                            rx="1.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                          />
+                          <path
+                            fill="currentColor"
+                            d="M7.5 10h2v6.5h-2zM8.5 7a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3zM11 10h1.9v.9c.3-.55 1-1.05 2.05-1.05 2 0 2.55 1.2 2.55 3v3.65h-2v-3.2c0-.85-.15-1.6-1.1-1.6s-1.4.65-1.4 1.6v3.2h-2z"
+                          />
+                        </svg>
+                        <span class="visually-hidden">{`${speaker.name} on LinkedIn`}</span>
+                      </a>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <h2 class="name">{speaker.name}</h2>
+              {speaker.company && <p class="company">{speaker.company}</p>}
+              {speaker.role && <p class="role">{speaker.role}</p>}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+</Base>
+
+<style>
+  /* ---- the photo header ---- */
+  .hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: clamp(22rem, 48vh, 30rem);
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .hero :global(.hero-photo) {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 30%;
+  }
+
+  /* Darkens and warms the room so the type reads over it, and fades it into the
+     page at the bottom: the reference's blue wash, in the site's clay. */
+  .hero-veil {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      linear-gradient(to top, var(--paper) 0%, transparent 45%),
+      linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--paper) 88%, transparent) 0%,
+        color-mix(in srgb, var(--paper) 62%, transparent) 55%,
+        color-mix(in srgb, var(--paper) 40%, transparent) 100%
+      ),
+      rgb(var(--glow) / 0.16);
+  }
+
+  .hero-inner {
+    display: grid;
+    justify-items: start;
+    gap: var(--s-5);
+    padding-block: var(--s-10);
+  }
+
+  .hero-title {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--font-title);
+    font-size: clamp(2.75rem, 1.6rem + 4.6vw, 5.25rem);
+    font-weight: 600;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+
+  .hero-lede {
+    margin: 0;
+    max-width: 38ch;
+    color: var(--ink-2);
+    font-size: var(--t-lead);
+    line-height: 1.45;
+  }
+
+  .hero-cta {
+    margin-top: var(--s-3, 0.75rem);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  /* ---- the grid ---- */
+  .speakers-section {
+    /* No fill of its own: the page's grain shows through, so there is no seam under the hero. */
+    padding-block: var(--s-10) var(--section-y);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-8) var(--s-4);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  @media (min-width: 640px) {
+    .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s-10) var(--s-5);
+    }
+  }
+
+  @media (min-width: 960px) {
+    .grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      column-gap: var(--s-5);
+    }
+  }
+
+  .speaker {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    scroll-margin-top: calc(var(--nav-h) + var(--s-4));
+  }
+
+  /* The tile: slightly taller than wide, square-cornered, on a raised ground
+     with a clay dot field, and a fade at its foot into the page. */
+  .tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 9 / 10;
+    overflow: hidden;
+    background:
+      radial-gradient(circle, rgb(var(--glow) / 0.22) 1px, transparent 1.5px) 0 0 / 9px 9px,
+      var(--paper-raised);
+  }
+
+  .tile::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 28%;
+    background: linear-gradient(to top, var(--paper-raised), transparent);
+    pointer-events: none;
+  }
+
+  .tile :global(.photo) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 20%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tile :global(.photo) {
+      transition: scale 0.5s var(--ease-out);
+    }
+
+    .speaker:hover .tile :global(.photo) {
+      scale: 1.04;
+    }
+  }
+
+  .silhouette {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 78%;
+    translate: -50% 0;
+    fill: color-mix(in srgb, var(--ink) 14%, var(--paper-raised));
+  }
+
+  .initials {
+    color: var(--clay-deep);
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
+    font-weight: 300;
+    letter-spacing: -0.02em;
+  }
+
+  /* Over a photo, a soft shade across the top keeps the light icons readable on
+     any picture, bright walls and skies included. */
+  .tile:has(:global(.photo))::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: 34%;
+    background: linear-gradient(to bottom, rgb(20 20 19 / 0.6), transparent);
+    pointer-events: none;
+  }
+
+  .tile:has(:global(.photo)) .social {
+    color: #faf9f5;
+  }
+
+  .tile:has(:global(.photo)) .social:hover {
+    color: var(--clay);
+  }
+
+  .socials {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 2;
+    display: flex;
+    gap: 4px;
+  }
+
+  .social {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--ink);
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+  }
+
+  .social:hover {
+    color: var(--clay);
+  }
+
+  .social svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .name {
+    margin: var(--s-4) 0 6px;
+    color: var(--ink);
+    font-family: var(--font-title);
+    font-size: clamp(1.125rem, 1rem + 0.5vw, 1.4rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: 0.005em;
+    text-transform: uppercase;
+  }
+
+  .company,
+  .role {
+    margin: 0;
+    line-height: 1.35;
+    text-transform: uppercase;
+  }
+
+  .company {
+    color: var(--ink-2);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .role {
+    margin-top: 4px;
+    color: var(--ink-3);
+    font-size: var(--t-small);
+    letter-spacing: 0.01em;
+  }
+
+  /* A stand-in reads as one: its words are quieter than a real name. */
+  .is-placeholder .name {
+    color: var(--ink-3);
+  }
+</style>

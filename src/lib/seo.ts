@@ -89,6 +89,8 @@ export const titles = {
   about: () => `About | ${site.wordmark}`,
   record: () => `The record | Everything that has happened, by month | ${site.wordmark}`,
   gallery: () => `Photos from Claude Events in India | ${site.wordmark}`,
+  speakers: () => `Speakers at Claude Events in India | ${site.wordmark}`,
+  sponsors: () => `Sponsor a Claude Community Event | ${site.wordmark}`,
 } as const;
 
 // =========================================================================

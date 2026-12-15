@@ -1,0 +1,298 @@
+---
+import Base from '@/layouts/Base.astro';
+import Section from '@/components/Section.astro';
+import PageIntro from '@/components/PageIntro.astro';
+import { getStatic, sponsorContact } from '@/data';
+import { titles, trail } from '@/lib/seo';
+
+/**
+ * SPONSORS — the case for backing a local Claude community, and how to start.
+ *
+ * Every number on this page is counted from the record at build time
+ * (`nationalSignal()`), never typed in, and a count of zero is left out rather
+ * than shown. Keep Anthropic out of the copy and the structured data (no
+ * `sponsor`): the site is independent, as `site.affiliation` says in the footer.
+ *
+ * The reach-out link is `sponsorContact.url` in `src/data/site.ts`.
+ */
+const signal = getStatic().nationalSignal();
+
+const stats = [
+  { value: signal.eventsHeld, label: 'events held' },
+  {
+    value: signal.citiesAmbassadorLed + signal.citiesWithActivity,
+    label: 'cities with events',
+  },
+  { value: signal.projects, label: 'projects built' },
+].filter((stat) => stat.value > 0);
+
+const reasons = [
+  {
+    title: 'Meet builders where they are.',
+    body: 'Our rooms are full of developers, students and founders who build with AI every week. You meet them face to face, in their own city, not in a feed.',
+  },
+  {
+    title: 'Put your product in their hands.',
+    body: 'Workshops and build days are hands-on. Credits, tools or a short demo become something people actually try, with honest feedback the same evening.',
+  },
+  {
+    title: 'Find your next hire.',
+    body: 'The people who give up a weekend to build are the people teams want. Build days show you how someone works, not just what their CV says.',
+  },
+  {
+    title: 'Grow the ecosystem you depend on.',
+    body: 'Every venue, meal and prize keeps events free to attend, so the next wave of AI builders in India can start here, whatever their background.',
+  },
+];
+
+const ways = [
+  { title: 'Venue', body: 'Host a meetup, workshop or build day in your space.' },
+  { title: 'Food and drinks', body: 'Keep the room fed through a long session.' },
+  {
+    title: 'Prizes and credits',
+    body: 'Reward the best builds, or give every builder tools to start.',
+  },
+  { title: 'People', body: 'Send mentors, judges or speakers from your team.' },
+];
+
+const description =
+  'Why sponsor a Claude community event in India, and how your organisation can support local builders.';
+---
+
+<Base
+  title="Sponsors"
+  seoTitle={titles.sponsors()}
+  description={description}
+  active="/sponsors"
+  breadcrumbs={trail({ name: 'Sponsors', href: '/sponsors' })}
+>
+  <PageIntro title="Back the builders.">
+    <p>
+      Sponsor a local Claude community and meet the people building with AI in India, in the room.
+    </p>
+  </PageIntro>
+
+  {
+    stats.length > 0 && (
+      <Section id="reach" tone="sunk" labelledby="reach-heading">
+        <h2 id="reach-heading" class="visually-hidden">
+          The community so far
+        </h2>
+        <dl class="stats">
+          {stats.map((stat) => (
+            <div class="stat">
+              <dt class="stat-label">{stat.label}</dt>
+              <dd class="stat-value">{stat.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
+    )
+  }
+
+  <Section id="why" labelledby="why-heading">
+    <div class="section-head">
+      <h2 id="why-heading">Why support a local community.</h2>
+      <p class="lead">Small rooms, real builders, and a city that remembers who showed up.</p>
+    </div>
+
+    <ol class="reasons">
+      {
+        reasons.map((reason, i) => (
+          <li class="reason">
+            <span class="reason-num" aria-hidden="true">
+              {String(i + 1).padStart(2, '0')}
+            </span>
+            <h3 class="reason-title t-title">{reason.title}</h3>
+            <p class="reason-body">{reason.body}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </Section>
+
+  <Section id="sponsor" tone="sunk" labelledby="sponsor-heading">
+    <div class="two">
+      <div>
+        <h2 id="sponsor-heading">Ways to support.</h2>
+        <p class="lead">
+          Big or small, every kind of help counts. Tell us what you can offer and we will find the
+          right event for it.
+        </p>
+        {
+          sponsorContact.url ? (
+            <a class="btn btn-primary cta" href={sponsorContact.url} target="_blank" rel="noopener">
+              <span>{sponsorContact.label}</span>
+              <span class="arrow" aria-hidden="true">
+                ↗
+              </span>
+            </a>
+          ) : (
+            <p class="small cta">The contact form is coming soon.</p>
+          )
+        }
+      </div>
+
+      <ul class="ways" aria-label="Ways to support">
+        {
+          ways.map((way) => (
+            <li class="way">
+              <span class="way-title t-title">{way.title}</span>
+              <span class="way-body">{way.body}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </Section>
+</Base>
+
+<style>
+  /* ---- the numbers ---- */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-6);
+    margin: 0;
+  }
+
+  @media (min-width: 60rem) {
+    .stats {
+      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    }
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: var(--s-2);
+    padding-top: var(--s-4);
+    border-top: var(--border-hair) solid var(--rule-strong);
+  }
+
+  .stat-value {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: clamp(2.75rem, 2rem + 3vw, 4.5rem);
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+
+  .stat-label {
+    color: var(--ink-3);
+    font-size: var(--t-small);
+  }
+
+  /* ---- the reasons ---- */
+  .reasons {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-4);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  @media (min-width: 40rem) {
+    .reasons {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .reasons {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .reason {
+    display: grid;
+    align-content: start;
+    gap: var(--s-3, 0.75rem);
+    padding: var(--s-6);
+    background: var(--paper-raised);
+    border: var(--border-hair) solid var(--rule);
+    border-radius: var(--radius-md);
+  }
+
+  .reason-num {
+    color: var(--clay-deep);
+    font-family: var(--font-title);
+    font-size: var(--t-small);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .reason-title {
+    margin: 0;
+  }
+
+  .reason-body {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: var(--t-small);
+    line-height: 1.55;
+  }
+
+  /* ---- ways to support ---- */
+  /* minmax(0, 1fr): an auto track grows to the longest word of a 48px h2. */
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-8);
+  }
+
+  .two h2 {
+    max-width: 14ch;
+  }
+
+  .two .lead {
+    margin-top: var(--head-gap);
+    max-width: 44ch;
+  }
+
+  .cta {
+    margin-top: var(--s-6);
+  }
+
+  .ways {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-top: var(--border-hair) solid var(--rule);
+  }
+
+  .way {
+    display: grid;
+    gap: var(--s-2);
+    padding-block: var(--s-5);
+    border-bottom: var(--border-hair) solid var(--rule);
+  }
+
+  .way-body {
+    color: var(--ink-3);
+    font-size: var(--t-small);
+  }
+
+  /* The last band meets the footer, as on /about. */
+  :global(#sponsor) {
+    padding-bottom: calc(var(--section-y) / 2);
+  }
+
+  @media (max-width: 59.99rem) {
+    .way:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+  }
+
+  @media (min-width: 60rem) {
+    .two {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--s-10);
+      align-items: start;
+    }
+  }
+</style>
