@@ -20,15 +20,15 @@ import type { Speaker } from './types';
  * Nothing is invented: leave a field out until the real value is known. A
  * missing photo shows initials, and a missing company, role or link is not shown.
  *
- * PLACEHOLDERS (to be replaced before launch): `PLACEHOLDER.company`,
- * `.role` and `.x` stand in for details not collected yet, so every tile shows
- * its company, role and both icons (the X icon goes to the X home page). Swap
- * each for the real value; search this file for `PLACEHOLDER` to find what is
- * left. A speaker with `placeholder: true` is drawn as a silhouette stand-in.
+ * Companies and roles were taken from each speaker's LinkedIn profile in
+ * December 2026.
+ *
+ * PLACEHOLDER (to be replaced before launch): `PLACEHOLDER.x` stands in for X
+ * profiles not collected yet; its icon goes to the X home page. Search this
+ * file for `PLACEHOLDER` to find what is left. A speaker with
+ * `placeholder: true` is drawn as a silhouette stand-in.
  */
 const PLACEHOLDER = {
-  company: 'Company',
-  role: 'Role',
   x: 'https://x.com/',
 } as const;
 
@@ -36,8 +36,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'aniket-sahu',
     name: 'Aniket Sahu',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'The Origin Guild',
+    role: 'Founder',
     linkedin: 'https://www.linkedin.com/in/aniketsahu115/',
     x: PLACEHOLDER.x,
     image: 'speakers/aniket-sahu.png',
@@ -46,8 +46,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'vishal-kumar',
     name: 'Vishal Kumar',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'The Origin Guild',
+    role: 'AI Engineer & Developer Relations',
     linkedin: 'https://www.linkedin.com/in/vishal4743/',
     x: PLACEHOLDER.x,
     image: 'speakers/vishal-kumar.png',
@@ -56,8 +56,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'arun-pratap-singh-chandel',
     name: 'Arun Pratap Singh Chandel',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'The Origin Guild',
+    role: 'Co-founder',
     linkedin: 'https://www.linkedin.com/in/arun-pratap-singh-chandel-7aa101259/',
     x: PLACEHOLDER.x,
     image: 'speakers/arun-pratap-singh-chandel.png',
@@ -66,8 +66,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'rahul-sharma',
     name: 'Rahul Sharma',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'Turing',
+    role: 'AI Architect',
     linkedin: 'https://www.linkedin.com/in/raooll/',
     x: PLACEHOLDER.x,
     image: 'speakers/rahul-sharma.jpeg',
@@ -76,28 +76,28 @@ export const speakers: Speaker[] = [
   {
     slug: 'aayushi-jain',
     name: 'Aayushi Jain',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'ZeroSwap Labs',
+    role: 'Founder',
     linkedin: 'https://www.linkedin.com/in/a17jain/',
     x: PLACEHOLDER.x,
     image: 'speakers/aayushi-jain.jpeg',
     eventSlugs: [],
   },
   {
-    slug: 'aishwarya-murli',
-    name: 'Aishwarya Murli',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    slug: 'aishwarya-murali',
+    name: 'Aishwarya Murali',
+    company: 'X8 Studio',
+    role: 'Founder',
     linkedin: 'https://www.linkedin.com/in/rudrakanya/',
     x: PLACEHOLDER.x,
-    image: 'speakers/aishwarya-murli.jpeg',
+    image: 'speakers/aishwarya-murali.jpeg',
     eventSlugs: [],
   },
   {
     slug: 'aviraj-khare',
     name: 'Aviraj Khare',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'Enrich Labs',
+    role: 'Full Stack Developer',
     linkedin: 'https://www.linkedin.com/in/avirajkhare00/',
     x: PLACEHOLDER.x,
     image: 'speakers/aviraj-khare.png',
@@ -107,8 +107,7 @@ export const speakers: Speaker[] = [
   {
     slug: 'laksh-sadhwani',
     name: 'Laksh Sadhwani',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    role: 'Engineer',
     linkedin: 'https://www.linkedin.com/in/sadhwanilaksh/',
     x: PLACEHOLDER.x,
     image: 'speakers/laksh-sadhwani.png',
@@ -117,8 +116,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'prakhar-tripathi',
     name: 'Prakhar Tripathi',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'X8 Studio',
+    role: 'Co-founder',
     linkedin: 'https://www.linkedin.com/in/prakhar-tripathi-34953a18b/',
     x: PLACEHOLDER.x,
     image: 'speakers/prakhar-tripathi.png',
@@ -127,8 +126,8 @@ export const speakers: Speaker[] = [
   {
     slug: 'siddharth-rajput',
     name: 'Siddharth Rajput',
-    company: PLACEHOLDER.company,
-    role: PLACEHOLDER.role,
+    company: 'ServiceNow',
+    role: 'Staff Security Engineer',
     linkedin: 'https://www.linkedin.com/in/siddharthrajput09/',
     x: PLACEHOLDER.x,
     image: 'speakers/siddharth-rajput.jpeg',
