@@ -56,12 +56,19 @@ describe('the sponsors page', () => {
     if (sponsorContact.url) expect(new URL(sponsorContact.url).protocol).toBe('https:');
   });
 
-  /** `site.affiliation` says the community is not affiliated with or endorsed by Anthropic. */
-  it('claims no official standing with Anthropic', () => {
-    expect(page).not.toMatch(
-      /official (sponsor|partner)|endorsed by Anthropic|partner of Anthropic/i,
-    );
-    expect(page).toContain('{site.affiliation}');
+  /**
+   * `site.affiliation` (in the footer) says the community is not affiliated with or
+   * endorsed by Anthropic, so the sponsor pitch stays about the community itself.
+   */
+  it('makes no claim about Anthropic', () => {
+    const copy = page.slice(page.indexOf('---', 3));
+    expect(copy).not.toMatch(/Anthropic|official (sponsor|partner)/i);
+  });
+
+  /** The numbers come from the record; none is typed into the page. */
+  it('counts its numbers from the record', () => {
+    expect(page).toContain('getStatic().nationalSignal()');
+    expect(page).toContain('.filter((stat) => stat.value > 0)');
   });
 });
 
