@@ -24,8 +24,8 @@ export const feedEventPhotos: FeedEventPhotos[] = [
   {
     slug: 'bhopal-elevencreative-claude-build-workshop',
     date: '2026-12-12',
-    // From the organisers’ original files: the Drive folders of Arun Pratap Singh (1, 2, 5) and
-    // Aniket Sahu (3, 4, 6), shared on 13 December 2026.
+    // From the organisers’ original files: the Drive folders of Arun Pratap Singh (1, 2) and
+    // Aniket Sahu (3 to 5), shared on 13 December 2026.
     photos: [
       {
         src: 'events/bhopal-elevencreative-claude-build-workshop-1.jpg',
@@ -45,10 +45,6 @@ export const feedEventPhotos: FeedEventPhotos[] = [
       },
       {
         src: 'events/bhopal-elevencreative-claude-build-workshop-5.jpg',
-        alt: 'A speaker with a microphone beside a projected slide and a pull-up banner reading HeyGen',
-      },
-      {
-        src: 'events/bhopal-elevencreative-claude-build-workshop-6.jpg',
         alt: 'Participants typing on laptops at a long desk, a Claude Community banner at the far right',
       },
     ],
