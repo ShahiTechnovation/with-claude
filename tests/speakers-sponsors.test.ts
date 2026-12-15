@@ -34,6 +34,14 @@ describe('the speakers record', () => {
     }
   });
 
+  it('links only to X profiles over https', () => {
+    for (const speaker of speakers.filter((s) => s.x)) {
+      const url = new URL(speaker.x!);
+      expect(url.protocol, speaker.slug).toBe('https:');
+      expect(url.hostname, speaker.slug).toMatch(/^(www\.)?(x|twitter)\.com$/);
+    }
+  });
+
   it('points every photo key at a real file in src/assets', () => {
     for (const speaker of speakers.filter((s) => s.image)) {
       expect(asset(speaker.image), `${speaker.slug}: ${speaker.image}`).toBeDefined();

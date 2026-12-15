@@ -386,10 +386,14 @@ export interface Story extends RecordBase {
 export interface Speaker {
   slug: string;
   name: string;
-  /** Current role and organisation, e.g. "Software Engineer, Acme". */
-  position?: string;
+  /** Where they work now, e.g. "Acme Labs". */
+  company?: string;
+  /** Their current title there, e.g. "Founder and CEO". */
+  role?: string;
   /** The full https://www.linkedin.com/in/… profile URL. */
   linkedin?: string;
+  /** The full https://x.com/… profile URL. */
+  x?: string;
   /** A photo key relative to `src/assets`, e.g. `speakers/aniket-sahu.jpg`. */
   image?: string;
   /** The events they spoke at. Each must be a published event slug. */
