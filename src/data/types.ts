@@ -398,6 +398,11 @@ export interface Speaker {
   image?: string;
   /** The events they spoke at. Each must be a published event slug. */
   eventSlugs: string[];
+  /**
+   * A layout stand-in, not a person: drawn as a silhouette tile and left out of
+   * the speaker count and the structured data. Replace with a real entry.
+   */
+  placeholder?: boolean;
 }
 
 // =========================================================================

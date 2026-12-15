@@ -9,29 +9,28 @@ import { initials, plural } from '@/lib/words';
 /**
  * SPEAKERS — everyone who has spoken at a community event, from every city.
  *
- * A photo header, then a grid of square speaker tiles: photo with its social
- * links in the corner, then name, company and role. The record is
- * `src/data/speakers.ts`. A field that is not filled in is not shown: no photo
- * falls back to initials on the tile. Nothing on this page is padded.
+ * A photo header, then a grid of tall speaker tiles in the conference-page
+ * pattern: photo on a dotted ground with the social links in its corner, then
+ * name, company and role in capitals. The record is `src/data/speakers.ts`.
+ * A real speaker with no photo shows initials; a placeholder shows a silhouette.
  */
 const selectors = getStatic();
 
 // A real room from the record: a speaker at the lectern, Build Day (vol. 14).
 const heroPhoto = asset('events/vol14-13.jpg');
 
-const cards = speakers.map((speaker) => ({
-  speaker,
-  portrait: asset(speaker.image),
-  // A slug that is not a published event fails the build here, not quietly on the page.
-  events: speaker.eventSlugs.map((slug) => {
-    const event = selectors.publicEvents.find((e) => e.slug === slug);
-    if (!event) throw new Error(`Speaker ${speaker.slug}: no published event "${slug}".`);
-    return event;
-  }),
-}));
+// A slug that is not a published event fails the build here, not quietly on the page.
+for (const speaker of speakers) {
+  for (const slug of speaker.eventSlugs) {
+    if (!selectors.publicEvents.some((e) => e.slug === slug))
+      throw new Error(`Speaker ${speaker.slug}: no published event "${slug}".`);
+  }
+}
 
-const count = plural(speakers.length, 'speaker');
-const description = `The ${count} who have taken the stage at Claude community events across India.`;
+const real = speakers.filter((s) => !s.placeholder);
+const cards = speakers.map((speaker) => ({ speaker, portrait: asset(speaker.image) }));
+
+const description = `The ${plural(real.length, 'speaker')} who have taken the stage at Claude community events across India.`;
 ---
 
 <Base
@@ -42,7 +41,7 @@ const description = `The ${count} who have taken the stage at Claude community e
   breadcrumbs={trail({ name: 'Speakers', href: '/speakers' })}
   schema={[
     itemListSchema(
-      speakers.map((s) => ({ name: s.name, href: `/speakers/#${s.slug}` })),
+      real.map((s) => ({ name: s.name, href: `/speakers/#${s.slug}` })),
       'Speakers at Claude community events in India',
     ),
   ]}
@@ -64,22 +63,11 @@ const description = `The ${count} who have taken the stage at Claude community e
     <div class="hero-veil" aria-hidden="true"></div>
 
     <div class="container hero-inner">
-      <p class="hero-count">
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path
-            d="M10 2.5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0v-4a3 3 0 0 1 3-3zM5 9.5a5 5 0 0 0 10 0M10 14.5v3"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"></path>
-        </svg>
-        {count} so far
+      <h1 class="hero-title">Our speakers</h1>
+      <p class="hero-lede">
+        Meet the people who have taken the stage at our events, and stay tuned for more.
       </p>
-      <h1 class="hero-title t-display">Our speakers<span class="dot">.</span></h1>
-      <p class="hero-lede lead">
-        The people who have taken the stage at our events, from every city in the record.
-      </p>
-      <a class="btn btn-primary" href="/community/#involved">
+      <a class="btn btn-primary hero-cta" href="/community/#involved">
         <span>Apply to be a speaker</span>
       </a>
     </div>
@@ -89,19 +77,27 @@ const description = `The ${count} who have taken the stage at Claude community e
     <div class="container">
       <ul class="grid">
         {
-          cards.map(({ speaker, portrait, events }) => (
-            <li class="speaker" id={speaker.slug}>
+          cards.map(({ speaker, portrait }) => (
+            <li
+              class:list={['speaker', { 'is-placeholder': speaker.placeholder }]}
+              id={speaker.slug}
+            >
               <div class="tile">
                 {portrait ? (
                   <Image
                     class="photo"
                     src={portrait}
                     alt={speaker.name}
-                    widths={[240, 360, 520, 720]}
-                    sizes="(min-width: 1200px) 240px, (min-width: 960px) 25vw, (min-width: 640px) 33vw, 50vw"
+                    widths={[260, 400, 560, 800]}
+                    sizes="(min-width: 1200px) 260px, (min-width: 960px) 25vw, (min-width: 640px) 33vw, 50vw"
                     loading="lazy"
                     decoding="async"
                   />
+                ) : speaker.placeholder ? (
+                  <svg class="silhouette" viewBox="0 0 200 225" aria-hidden="true">
+                    <circle cx="100" cy="88" r="44" />
+                    <path d="M14 225c0-58 38-88 86-88s86 30 86 88z" />
+                  </svg>
                 ) : (
                   <span class="initials" aria-hidden="true">
                     {initials(speaker.name)}
@@ -129,10 +125,10 @@ const description = `The ${count} who have taken the stage at Claude community e
                             y="3.5"
                             width="17"
                             height="17"
-                            rx="2.5"
+                            rx="1.5"
                             fill="none"
                             stroke="currentColor"
-                            stroke-width="1.5"
+                            stroke-width="1.6"
                           />
                           <path
                             fill="currentColor"
@@ -149,16 +145,6 @@ const description = `The ${count} who have taken the stage at Claude community e
               <h2 class="name">{speaker.name}</h2>
               {speaker.company && <p class="company">{speaker.company}</p>}
               {speaker.role && <p class="role">{speaker.role}</p>}
-              {events.length > 0 && (
-                <p class="spoke">
-                  {events.map((event, i) => (
-                    <>
-                      {i > 0 && ' · '}
-                      <a href={`/events/${event.slug}/`}>{event.title}</a>
-                    </>
-                  ))}
-                </p>
-              )}
             </li>
           ))
         }
@@ -172,10 +158,9 @@ const description = `The ${count} who have taken the stage at Claude community e
   .hero {
     position: relative;
     display: flex;
-    align-items: flex-end;
-    min-height: clamp(26rem, 62vh, 40rem);
+    align-items: center;
+    min-height: clamp(22rem, 48vh, 30rem);
     overflow: hidden;
-    background: var(--paper);
     isolation: isolate;
   }
 
@@ -186,74 +171,62 @@ const description = `The ${count} who have taken the stage at Claude community e
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center 35%;
+    object-position: center 30%;
   }
 
-  /* Fades the room into the page, so the title reads in either theme and the
-     grid below starts on plain paper. The clay glow is the site's sunrise. */
+  /* Darkens and warms the room so the type reads over it, and fades it into the
+     page at the bottom: the reference's blue wash, in the site's clay. */
   .hero-veil {
     position: absolute;
     inset: 0;
     z-index: -1;
     background:
-      radial-gradient(60% 50% at 85% 0%, rgb(var(--glow) / 0.28), transparent 70%),
+      linear-gradient(to top, var(--paper) 0%, transparent 45%),
       linear-gradient(
-        to top,
-        var(--paper) 0%,
-        color-mix(in srgb, var(--paper) 82%, transparent) 38%,
-        color-mix(in srgb, var(--paper) 45%, transparent) 100%
-      );
+        90deg,
+        color-mix(in srgb, var(--paper) 88%, transparent) 0%,
+        color-mix(in srgb, var(--paper) 62%, transparent) 55%,
+        color-mix(in srgb, var(--paper) 40%, transparent) 100%
+      ),
+      rgb(var(--glow) / 0.16);
   }
 
   .hero-inner {
     display: grid;
     justify-items: start;
-    gap: var(--s-4);
-    padding-block: var(--s-10) var(--s-8);
-  }
-
-  .hero-count {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 6px 14px;
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--paper) 55%, transparent);
-    backdrop-filter: blur(6px);
-    color: var(--ink);
-    font-family: var(--font-title);
-    font-size: var(--t-small);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .hero-count svg {
-    width: 16px;
-    height: 16px;
-    color: var(--clay);
+    gap: var(--s-5);
+    padding-block: var(--s-10);
   }
 
   .hero-title {
     margin: 0;
-  }
-
-  .hero-title .dot {
-    color: var(--clay);
+    color: var(--ink);
+    font-family: var(--font-title);
+    font-size: clamp(2.75rem, 1.6rem + 4.6vw, 5.25rem);
+    font-weight: 600;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
   }
 
   .hero-lede {
-    margin: 0 0 var(--s-2);
-    max-width: 40ch;
+    margin: 0;
+    max-width: 38ch;
     color: var(--ink-2);
+    font-size: var(--t-lead);
+    line-height: 1.45;
+  }
+
+  .hero-cta {
+    margin-top: var(--s-3, 0.75rem);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
   }
 
   /* ---- the grid ---- */
   .speakers-section {
     /* No fill of its own: the page's grain shows through, so there is no seam under the hero. */
-    padding-block: var(--s-8) var(--section-y);
+    padding-block: var(--s-10) var(--section-y);
   }
 
   .grid {
@@ -268,7 +241,7 @@ const description = `The ${count} who have taken the stage at Claude community e
   @media (min-width: 640px) {
     .grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      column-gap: var(--s-5);
+      gap: var(--s-10) var(--s-5);
     }
   }
 
@@ -281,33 +254,37 @@ const description = `The ${count} who have taken the stage at Claude community e
   @media (min-width: 1200px) {
     .grid {
       grid-template-columns: repeat(5, minmax(0, 1fr));
-      column-gap: var(--s-6);
+      column-gap: var(--s-5);
     }
   }
 
   .speaker {
     display: grid;
     align-content: start;
-    gap: 4px;
     min-width: 0;
     scroll-margin-top: calc(var(--nav-h) + var(--s-4));
   }
 
-  /* The square: a raised panel with a faint clay dot field and a glow rising
-     from the bottom, so a cut-out portrait or a plain photo both sit on it. */
+  /* The tile: slightly taller than wide, square-cornered, on a raised ground
+     with a clay dot field, and a fade at its foot into the page. */
   .tile {
     position: relative;
     display: grid;
     place-items: center;
-    aspect-ratio: 1;
-    margin-bottom: var(--s-3, 0.75rem);
+    aspect-ratio: 9 / 10;
     overflow: hidden;
-    border-radius: var(--radius-sm);
     background:
-      radial-gradient(80% 60% at 50% 110%, rgb(var(--glow) / 0.22), transparent 70%),
-      radial-gradient(circle, rgb(var(--glow) / 0.16) 1px, transparent 1.4px) 0 0 / 10px 10px,
+      radial-gradient(circle, rgb(var(--glow) / 0.22) 1px, transparent 1.5px) 0 0 / 9px 9px,
       var(--paper-raised);
-    border: var(--border-hair) solid var(--rule);
+  }
+
+  .tile::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 28%;
+    background: linear-gradient(to top, var(--paper-raised), transparent);
+    pointer-events: none;
   }
 
   .tile :global(.photo) {
@@ -329,20 +306,30 @@ const description = `The ${count} who have taken the stage at Claude community e
     }
   }
 
+  .silhouette {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 78%;
+    translate: -50% 0;
+    fill: color-mix(in srgb, var(--ink) 14%, var(--paper-raised));
+  }
+
   .initials {
     color: var(--clay-deep);
     font-family: var(--font-display);
-    font-size: clamp(2.5rem, 6vw, 4rem);
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
     font-weight: 300;
     letter-spacing: -0.02em;
   }
 
   .socials {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 12px;
+    right: 12px;
+    z-index: 1;
     display: flex;
-    gap: 6px;
+    gap: 4px;
   }
 
   .social {
@@ -350,60 +337,53 @@ const description = `The ${count} who have taken the stage at Claude community e
     place-items: center;
     width: 32px;
     height: 32px;
-    border-radius: var(--radius-xs);
-    background: rgb(20 20 19 / 0.55);
-    backdrop-filter: blur(4px);
-    color: #faf9f5;
+    color: var(--ink);
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
   }
 
   .social:hover {
-    background: var(--clay);
-    color: var(--btn-ink);
+    color: var(--clay);
   }
 
   .social svg {
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
   }
 
   .name {
-    margin: 0;
+    margin: var(--s-4) 0 6px;
     color: var(--ink);
     font-family: var(--font-title);
-    font-size: var(--t-title);
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: 0.01em;
+    font-size: clamp(1.125rem, 1rem + 0.5vw, 1.4rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: 0.005em;
     text-transform: uppercase;
   }
 
   .company,
-  .role,
-  .spoke {
+  .role {
     margin: 0;
-    font-size: var(--t-small);
     line-height: 1.35;
+    text-transform: uppercase;
   }
 
   .company {
     color: var(--ink-2);
+    font-size: 1rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
   }
 
   .role {
-    color: var(--ink-3);
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-  }
-
-  .spoke {
     margin-top: 4px;
     color: var(--ink-3);
+    font-size: var(--t-small);
+    letter-spacing: 0.01em;
   }
 
-  .spoke a {
-    color: var(--clay-deep);
+  /* A stand-in reads as one: its words are quieter than a real name. */
+  .is-placeholder .name {
+    color: var(--ink-3);
   }
 </style>

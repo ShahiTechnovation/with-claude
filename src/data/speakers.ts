@@ -19,18 +19,54 @@ import type { Speaker } from './types';
  *
  * Nothing is invented: leave a field out until the real value is known. A
  * missing photo shows initials, and a missing company, role or link is not shown.
+ *
+ * PLACEHOLDERS (all to be replaced before launch):
+ *
+ *  · `PLACEHOLDER.company`, `.role`, `.linkedin` and `.x` stand in for details
+ *    not collected yet, so every tile shows its company, role and both icons.
+ *    The links go to the LinkedIn and X home pages. Swap each for the real
+ *    value; search this file for `PLACEHOLDER` to find what is left.
+ *  · The entries marked `placeholder: true` at the end only hold the grid's
+ *    shape. Each shows a silhouette. Replace one with a real speaker for each
+ *    person you add, and delete the rest.
  */
+const PLACEHOLDER = {
+  company: 'Company',
+  role: 'Role',
+  linkedin: 'https://www.linkedin.com/',
+  x: 'https://x.com/',
+} as const;
+
+const placeholder = (n: number): Speaker => ({
+  slug: `placeholder-${n}`,
+  name: 'Speaker name',
+  ...PLACEHOLDER,
+  eventSlugs: [],
+  placeholder: true,
+});
+
 export const speakers: Speaker[] = [
   {
     slug: 'aniket-sahu',
     name: 'Aniket Sahu',
-    // TODO: company, role, linkedin, x, image
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: PLACEHOLDER.linkedin,
+    x: PLACEHOLDER.x,
+    // image: 'speakers/aniket-sahu.jpg',
     eventSlugs: ['claude-code-workshop'],
   },
   {
     slug: 'vishal-kumar',
     name: 'Vishal Kumar',
-    // TODO: company, role, linkedin, x, image
+    company: PLACEHOLDER.company,
+    role: PLACEHOLDER.role,
+    linkedin: PLACEHOLDER.linkedin,
+    x: PLACEHOLDER.x,
+    // image: 'speakers/vishal-kumar.jpg',
     eventSlugs: ['claude-code-workshop'],
   },
+
+  // TODO: replace these with real speakers, then delete what is left.
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map(placeholder),
 ];
