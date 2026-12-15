@@ -1,5 +1,5 @@
 ---
-import { getStatic, site } from '@/data';
+import { bhopalTrend, getStatic, site } from '@/data';
 import { directoryHref } from '@/lib/directory-filter';
 import { eventContents } from '@/server/public/event-contents';
 import { publicPaths } from '@/server/public/pages';
@@ -396,6 +396,14 @@ const contents = isPast
                     ))}
                   </ul>
                 </>
+              )
+            }
+            {
+              /* The Build Day the X trend led to links to the chapter's story of it (src/data/press.ts). */
+              event.slug === bhopalTrend.eventSlug && (
+                <a class="link" href={bhopalTrend.url} target="_blank" rel="noopener">
+                  How Bhopal trended on X<span aria-hidden="true">↗</span>
+                </a>
               )
             }
           </div>
