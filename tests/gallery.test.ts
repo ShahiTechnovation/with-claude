@@ -9,8 +9,15 @@ import type { RecordSet } from '../src/data/source';
 import type { CommunityEvent, EventPhoto } from '../src/data/types';
 import { loadLiveRecords } from '../src/server/directory';
 import { galleryRooms } from '../src/server/public/pages';
+import { feedEventPhotos } from '../src/data/feed-event-photos';
+import { eventSlug } from '../src/server/events/sync';
 
 const record = tsRecordSet();
+/** Every photograph in the repository: the record's, then the synced events'. */
+const everyPhoto = [
+  ...record.events.flatMap((event) => event.photos ?? []),
+  ...feedEventPhotos.flatMap((event) => event.photos),
+];
 
 // Photos on every event and one event withdrawn, so order and exclusion are tested whatever photos are published.
 const everyEventPhotographed: RecordSet = {
@@ -53,7 +60,7 @@ describe.each<[string, RecordSet]>([
 });
 
 describe('the photograph files', () => {
-  it('has the 10 and 11 October, 23 October to 7 November and 14 to 19 November rooms photographed', () => {
+  it('has the 10 and 11 October, 23 October to 7 November, 14 to 26 November and 6 December rooms photographed', () => {
     for (const slug of [
       'claude-community-workshop',
       'claude-code-impact-lab-october',
@@ -65,6 +72,8 @@ describe('the photograph files', () => {
       'claude-code-workshop-14-november',
       'claude-meetup-18-november',
       'claude-code-workshop-19-november',
+      'claude-for-working-professionals-26-november',
+      'claude-for-chartered-accountants-meetup-6-december',
     ])
       expect(
         record.events.find((event) => event.slug === slug)?.photos?.length,
@@ -84,8 +93,19 @@ describe('the photograph files', () => {
     expect(last('claude-code-impact-lab-october')).toBe('events/vol14-22.jpg');
   });
 
+  // The 6 December host asked for no CA wording: no Chartered Accountants attended. The title and
+  // About are a separate decision; the captions must not repeat it.
+  it('captions the 6 December photos without Chartered Accountants or CA wording', () => {
+    const photos =
+      record.events.find(
+        (event) => event.slug === 'claude-for-chartered-accountants-meetup-6-december',
+      )?.photos ?? [];
+    expect(photos.length).toBeGreaterThan(0);
+    for (const { src, alt } of photos) expect(alt, src).not.toMatch(/chartered|\bCAs?\b/i);
+  });
+
   it('keeps every event photo on disk, at most 1600px, with its EXIF and GPS stripped', async () => {
-    for (const { src } of record.events.flatMap((event) => event.photos ?? [])) {
+    for (const { src } of everyPhoto) {
       const meta = await sharp(`src/assets/${src}`).metadata();
       expect(Math.max(meta.width!, meta.height!), src).toBeLessThanOrEqual(1600);
       expect(meta.exif, src).toBeUndefined();
@@ -99,12 +119,38 @@ describe('the photograph files', () => {
   // The other direction: a photo dropped from the record must take its file with it, or it stays
   // in the public repository and the asset registry with no event showing it.
   it('ships no file the record does not show, and shows no file twice', () => {
-    const srcs = record.events.flatMap((event) => (event.photos ?? []).map((photo) => photo.src));
+    const srcs = everyPhoto.map((photo) => photo.src);
     expect(new Set(srcs).size, 'a photo is listed twice').toBe(srcs.length);
     for (const file of readdirSync('src/assets/events').filter((name) => !name.startsWith('.')))
       expect(srcs, `src/assets/events/${file} is on disk but on no event`).toContain(
         `events/${file}`,
       );
+  });
+});
+
+describe('the photographs of synced events', () => {
+  // Their rows belong to the Luma sync. Listing one in the record as well would make it a
+  // hand-added event with a second owner.
+  it('names only events the record does not hold', () => {
+    const curated = new Set(record.events.map((event) => event.slug));
+    for (const { slug } of feedEventPhotos) expect(curated.has(slug), slug).toBe(false);
+  });
+
+  // The backfill joins by slug, so the slug has to be the one the sync gives the Luma title.
+  it('keys the 12 December workshop by the slug the sync derives from its Luma title', () => {
+    expect(
+      eventSlug(
+        {
+          externalId: 'evt-luma',
+          title: 'Bhopal | ElevenCreative × Claude Build Workshop',
+          startsAt: new Date('2026-12-12T09:30:00Z'),
+        },
+        new Set(),
+      ),
+    ).toBe('bhopal-elevencreative-claude-build-workshop');
+    expect(feedEventPhotos.map((event) => event.slug)).toContain(
+      'bhopal-elevencreative-claude-build-workshop',
+    );
   });
 });
 

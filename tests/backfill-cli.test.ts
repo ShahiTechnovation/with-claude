@@ -25,6 +25,7 @@ import {
   type BackfillPlan,
   type BackfillReceipt,
 } from '../scripts/backfill/event-photos';
+import { recordsWithSyncedEvents } from './support/synced-events';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -220,7 +221,7 @@ describe('planOutcome on a real plan', () => {
   let db: TestDatabase;
   beforeEach(async () => {
     db = await createTestDatabase();
-    await importRecords(db as never);
+    await importRecords(db as never, recordsWithSyncedEvents);
   }, 180_000);
   afterEach(async () => {
     await db?.$close();

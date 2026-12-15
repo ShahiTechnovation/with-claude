@@ -41,6 +41,7 @@ import {
   wantedPhotos,
 } from '../scripts/backfill/event-photos';
 import { emitReceipt } from '../scripts/backfill/cli';
+import { recordsWithSyncedEvents, syncedFeedEvents } from './support/synced-events';
 
 let db: TestDatabase;
 
@@ -49,8 +50,10 @@ const liveGallery = async () =>
   galleryRooms(new RecordSelectors(await loadLiveRecords(db as never)));
 
 // Derived from the record, never from `wantedPhotos()` (the code under test). The `LIVE_SIX`
-// numbers below stay pinned: that baseline is history and does not move.
-const record = tsRecordSet();
+// numbers below stay pinned: that baseline is history and does not move. The synced events the
+// target holds (see ./support/synced-events.ts) count with their photographs.
+const ts = tsRecordSet();
+const record = { ...ts, events: [...ts.events, ...syncedFeedEvents()] };
 /** Every photo entry on the record: the `event_photos` rows a full apply leaves. */
 const RECORD = record.events.flatMap((event) => event.photos ?? []);
 /** The distinct files: the `media` rows a full apply leaves. */
@@ -91,7 +94,7 @@ const nullDimensionCount = async () => {
 
 beforeEach(async () => {
   db = await createTestDatabase();
-  await importRecords(db as never);
+  await importRecords(db as never, recordsWithSyncedEvents);
   // Rewind to the `81fe1e7` baseline: drop every photograph added after it.
   const stale = await db
     .select({ id: schema.media.id })

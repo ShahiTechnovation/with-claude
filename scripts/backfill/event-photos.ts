@@ -1,7 +1,8 @@
 /**
  * The event-photograph backfill: strictly additive, one transaction, reversible.
  *
- * `src/data/events.ts` references every photograph in `src/assets/events/`.
+ * `src/data/events.ts` references every photograph in `src/assets/events/`,
+ * except those of synced events, which `src/data/feed-event-photos.ts` lists.
  * The six the initial commit added were already live; the ones added since
  * (from `2322e4c` on) reach the database only through this script, because
  * `db:import` runs nowhere automatically. This closes that gap and nothing else.
@@ -61,11 +62,16 @@
  * Vishal on 2026-10-05 (VIS-14) for the events up to then, and confirmed by
  * Vishal on 2026-10-16 for 10 and 11 October, and on 2026-11-12 for 23 October
  * to 7 November, and on 2026-11-22 for 14 to 19 November (photos from the
- * hosts' LinkedIn recap posts). Leaving the column at its `false` default would
- * be wrong on the facts.
+ * hosts' LinkedIn recap posts), and on 2026-12-15 for 26 November and 6 and
+ * 12 December, when he approved the 17 photographs chosen from the organisers'
+ * original files. Leaving the column at its `false` default would be wrong on
+ * the facts.
  *
- * 15 October (`claude-code-workshop-october`) falls inside that window but has
- * no photos and has not been confirmed: whoever adds its photos confirms it first.
+ * 15 October (`claude-code-workshop-october`), 22 November
+ * (`claude-build-day-22-november`) and 29 November
+ * (`claude-code-workshop-for-government-officials-29-november`) fall inside
+ * that window but have no photos and have not been confirmed: whoever adds
+ * their photos confirms them first.
  *
  * Nothing confirms an event held after `CONSENT_CONFIRMED_THROUGH`. The dry run
  * prints a WARNING naming any such event whose photographs it would insert;
@@ -92,8 +98,9 @@
  * Before any of it, every path is checked against the asset registry the
  * reader resolves through — see `assetRegistryKeys`.
  *
- * `src/data/events.ts` is the authority for curated archive content. The alt
- * text and the ordering are copied from it; this script invents neither.
+ * `src/data/events.ts` is the authority for curated archive content, and
+ * `src/data/feed-event-photos.ts` for the photographs of synced events. The alt
+ * text and the ordering are copied from them; this script invents neither.
  */
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -103,6 +110,7 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import sharp from 'sharp';
 
 import { events } from '../../src/data/events';
+import { feedEventPhotos } from '../../src/data/feed-event-photos';
 import { PUBLIC_CONTENT_STATUS } from '../../src/data/source-db';
 import type { CommunityEvent, IsoDate } from '../../src/data/types';
 import * as schema from '../../db/schema';
@@ -119,8 +127,9 @@ export const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../s
  * registration terms (confirmed by Vishal on 2026-10-05, VIS-14, for the events
  * up to then, and on 2026-10-16 for 10 and 11 October, and on 2026-11-12 for
  * 23 October to 7 November, and on 2026-11-22 for 14 to 19 November (photos
- * from the hosts' LinkedIn recap posts)). The value migration 0017 and
- * `db/import/index.ts` write. See the header of this file.
+ * from the hosts' LinkedIn recap posts), and on 2026-12-15 for 26 November and
+ * 6 and 12 December (photos from the organisers' original files)). The value
+ * migration 0017 and `db/import/index.ts` write. See the header of this file.
  *
  * One constant: the insert writes it, the dry run reports against it, and the
  * printed correction SQL quotes it.
@@ -128,7 +137,7 @@ export const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../s
 export const CONSENT_BASIS = 'registration_terms';
 
 /** The last event date a consent confirmation covers. See the header. */
-export const CONSENT_CONFIRMED_THROUGH: IsoDate = '2026-11-19';
+export const CONSENT_CONFIRMED_THROUGH: IsoDate = '2026-12-12';
 
 /**
  * The six plates the initial commit (`81fe1e7`) added: the rehearsal's
@@ -315,13 +324,22 @@ export function isApplicable(plan: BackfillPlan): boolean {
   );
 }
 
+type PhotographedEvent = Pick<CommunityEvent, 'slug' | 'date' | 'photos'>;
+
+/**
+ * Every event this script has photographs for: the curated record, then the
+ * events the Luma sync owns (`src/data/feed-event-photos.ts`). Both are joined
+ * by slug to the row the target already has; neither creates one.
+ */
+export const photographedEvents: PhotographedEvent[] = [...events, ...feedEventPhotos];
+
 /**
  * The events in `record` held after `CONSENT_CONFIRMED_THROUGH` that show any
  * of `paths`. `record` is a parameter so the test can supply a later event.
  */
 export function eventsPastConsent(
   paths: string[],
-  record: Pick<CommunityEvent, 'slug' | 'date' | 'photos'>[] = events,
+  record: PhotographedEvent[] = photographedEvents,
 ): string[] {
   const inserted = new Set(paths);
   return record
@@ -334,14 +352,15 @@ export function eventsPastConsent(
 }
 
 /**
- * Every photograph the record describes, in record order.
+ * Every photograph the record describes, in record order, then those of the
+ * synced events in `src/data/feed-event-photos.ts`.
  *
  * The position is the array index, which is exactly what `replaceOrdered`
  * writes in `db/import/index.ts:760` — so a row this script inserts is
  * indistinguishable from one the importer would have written.
  */
 export function wantedPhotos(): WantedPhoto[] {
-  return events.flatMap((event) =>
+  return photographedEvents.flatMap((event) =>
     (event.photos ?? []).map((photo, position) => ({
       eventSlug: event.slug,
       path: photo.src,
@@ -365,7 +384,7 @@ export function distinctPaths(wanted: WantedPhoto[]): { path: string; alt: strin
     if (seen === undefined) byPath.set(photo.path, photo.alt);
     else if (seen !== photo.alt) {
       throw new Error(
-        `${photo.path} is described two different ways in src/data/events.ts. ` +
+        `${photo.path} is described two different ways in src/data/events.ts or src/data/feed-event-photos.ts. ` +
           `media.path is unique, so one of the two descriptions would be lost. Reconcile the record first.`,
       );
     }
@@ -1251,7 +1270,8 @@ export function renderPlan(plan: BackfillPlan): string {
     );
     lines.push('  then, and confirmed by Vishal 2026-10-16 for 10 and 11 October,');
     lines.push('  and confirmed by Vishal 2026-11-12 for 23 October to 7 November,');
-    lines.push('  and confirmed by Vishal 2026-11-22 for 14 to 19 November.');
+    lines.push('  and confirmed by Vishal 2026-11-22 for 14 to 19 November,');
+    lines.push('  and confirmed by Vishal 2026-12-15 for 26 November and 6 and 12 December.');
     lines.push('  On the insert, so it is not a separate statement and touches nothing existing.');
     if (plan.consentUnconfirmed.length) {
       lines.push(
@@ -1369,8 +1389,9 @@ export function renderPlan(plan: BackfillPlan): string {
     lines.push(
       '  have nothing to join to. Their media rows still land; the joins appear on a re-run',
     );
-    lines.push("  once the event rows exist. Creating an event row is `db:import`'s job, not this");
-    lines.push("  script's — report these slugs rather than folding them in.");
+    lines.push("  once the event rows exist. Creating an event row is `db:import`'s job (the Luma");
+    lines.push("  sync's, for an event in src/data/feed-event-photos.ts), not this script's —");
+    lines.push('  report these slugs rather than folding them in.');
     lines.push('');
   }
 
