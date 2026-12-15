@@ -19,8 +19,9 @@
  * ── THE ORDER NO LONGER MATTERS ──────────────────────────────────────────
  *
  * This is scheduled for 21:45 UTC and `/api/cron/rebuild` for 22:30 UTC, but
- * Hobby crons fire anywhere inside an hour, so the sync cannot count on
- * running first. Writing an event into Neon does not put a page on the CDN,
+ * Hobby crons only promise the hour, so the sync cannot count on running
+ * first. (In practice each fires a fixed delay late: this one at about 21:47
+ * UTC, the nightly rebuild at about 23:13.) Writing an event into Neon does not put a page on the CDN,
  * because the public event pages are prerendered: the sync makes the data
  * true and a rebuild makes it visible. So a run that changed a public event
  * asks for a rebuild itself (`syncSource()` in `src/server/events/sync.ts`).

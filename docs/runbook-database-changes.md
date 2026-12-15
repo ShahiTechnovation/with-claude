@@ -33,23 +33,37 @@ laptop, so the procedure is the safety net: nothing in CI or in the deploy appli
   A push to `main` deploys both the public site and the admin.
 - **Public pages show the database as of their build.** A data change reaches the site only after a
   rebuild: the nightly one at 22:30 UTC (04:00 IST), or a redeploy.
-- **Previews and local Vercel tooling use the production database.** On the `with-claude` project,
-  one `DATABASE_URL` entry, managed by the Vercel–Neon integration, covers Production, Preview and
-  Development. Until that is fixed:
-  - every preview deployment's API and member routes read and write production;
-  - `vercel env pull` writes the production URL into the file it creates, and `vercel dev` runs
-    against production;
+- **Previews and local Vercel tooling use the Neon `staging` branch.** Since 2026-12-15 the
+  `with-claude` project's Production `DATABASE_URL` comes from the Vercel–Neon integration and
+  targets Production only. Preview and Development have their own entries, pointing at `staging`,
+  a branch of production. So:
+  - preview deployments' API and member routes, `vercel env pull` and `vercel dev` read and write
+    `staging`, not production;
+  - `staging` shares production's `neondb_owner` password, because a Neon branch inherits its
+    parent's roles (accepted by the owner on 2026-12-15), so its connection string is still a
+    production-grade credential;
+  - previews built before 2026-12-15 10:17 UTC still have the production URL built in until they
+    expire or are deleted;
   - a pull request's preview fails on its API and member routes if its code reads a column
-    production does not have yet.
+    `staging` does not have yet;
+  - `staging` uses the same Neon Free compute allowance as production.
 
-  Never try a migration on a preview, and never use `vercel env pull` to fill in a `.env` for this
-  procedure. Fix the sharing in the Neon integration (Vercel → Storage), not by editing the
-  managed entry, which would change Production's value too. Admin previews have no `DATABASE_URL`
-  and reach no database.
+  **Reset `staging` from its parent** after every production migration, data apply or release
+  packet, and otherwise weekly: Neon console → Branches → `staging` → Reset from parent (reach the
+  console from Vercel → Storage → the Neon store → Open in Neon). A reset replaces its schema and
+  data with production's and keeps its endpoint and connection string. It also discards everything
+  written there. If production's password is ever rotated, the next reset leaves the Preview and
+  Development entries stale; update them after that reset.
 
-- **Production deploys only by merging to `main`.** `vercel --prod` from a laptop skips the `check`
-  Deployment Check and goes live anyway; it happened four times in November 2026. Do not use it,
-  for this procedure or any other.
+  `vercel storage update --environment` on the Neon store recreates the env entries with new ids,
+  so check Production afterwards by a fingerprint of the value (role, host hash, password digest,
+  computed in-process), never by entry id. Never try a migration on a preview. Admin previews have
+  no `DATABASE_URL` and reach no database.
+
+- **Production deploys only by merging to `main`.** Both Vercel projects hold a production build
+  until the `check` Deployment Check passes on its commit. `vercel --prod` from a laptop skips
+  `check` on both projects and goes live anyway; it happened four times in November 2026. Do not use
+  it, for this procedure or any other.
 - **There is no down migration and no automatic rollback.** Vercel's Instant Rollback rolls back
   code, never the database.
 
@@ -128,23 +142,36 @@ for a data migration, that the database agrees with `src/data` afterwards, as
 
 ### 3. Rehearse
 
-On a **Neon branch of production**, which has production's rows and production's migrator. The
-database lives in a Neon organisation that Vercel's marketplace integration manages, which a
-personal Neon login may not see. Open it from Vercel → Storage → the Neon store → Open in Neon, and
-create the branch there if `neonctl` cannot reach the project:
+On the **Neon `staging` branch**, which has production's rows and production's migrator. It is the
+branch Preview and Development use. Rehearse there only when it has been reset from production
+since production last changed: `db:status` against it must show the same applied migrations as
+production, plus yours pending.
 
-```bash
-neonctl branches create --name rehearse-0022 --no-secrets   # --parent: the production branch
-export DATABASE_URL="$(neonctl connection-string rehearse-0022)"
-npm run db:status      # expect: only your migration pending
-npm run db:migrate
-npm run db:status      # expect: in sync, exit 0
-# inspect the rows your migration changed
-neonctl branches delete rehearse-0022
-```
+1. Reset `staging` from its parent if production has changed since its last reset.
+2. Pull the Development environment into a temporary directory, pass only `DATABASE_URL` to each
+   command, and delete the directory before anything connects. Check that the host is the
+   `staging` endpoint, not production's.
+3. Run the same sequence you will run on production:
 
-The branch holds production's personal data. Treat its connection string as a production
-credential, and delete the branch when you are done.
+   ```bash
+   npm run db:status      # expect: only your migration pending
+   # the migration's check queries, before
+   npm run db:migrate
+   npm run db:status      # expect: in sync, exit 0
+   # the check queries again: compare the rows your migration changed
+   ```
+
+4. After the production apply, reset `staging` again (step 7).
+
+Previews read `staging` while it holds your rehearsal, so a rehearsal there is visible to them
+until the next reset. For a change previews must not see early, make a separate branch in the Neon
+console instead. The database lives in a Neon organisation that Vercel's marketplace integration
+manages, which a personal Neon login and `neonctl` may not reach: open it from Vercel → Storage →
+the Neon store → Open in Neon.
+
+`staging`, and any branch of production, holds production's personal data and shares its
+password. Treat its connection string as a production credential, and delete any extra branch when
+you are done.
 
 On a **local PostgreSQL**, to prove the SQL runs from empty and twice:
 
@@ -180,13 +207,19 @@ Go on only when it exits `1` with **exactly your migration pending**, nothing un
 | `the file has changed since it was applied` | The committed file is not what was run                                       | Diff it against the history and record what you find in the pull request |
 | `recorded under another journal when`       | The journal's `when` was edited after the apply                              | Record it. `db:migrate` already treats it as applied                     |
 
+**Known warnings.** Production reports `the file has changed since it was applied` for four
+migrations: `0000_init`, `0001_audit_log_append_only`, `0014_phase_a_project_authority` and
+`0017_media_consent_basis`. They were applied from a checkout with CRLF line endings: each hash
+production recorded is the SHA-256 of today's file with CRLF endings, and the 2026-12-15 restore
+drill (`docs/runbook-backups.md`) found production's tables, columns, types and enums identical to
+the schema the repository builds. These four are harmless, and `staging` shows them too. A
+`changed` warning on any other migration is new: stop and find out why.
+
 ### 5. Apply
 
-1. Make a restore point: a Neon branch of production with no compute, named for the change.
-
-   ```bash
-   neonctl branches create --name before-0022 --no-compute --no-secrets   # --parent: the production branch
-   ```
+1. Make a restore point. Create a branch of production with no compute, named for the change, in
+   the Neon console (`neonctl` may not reach the project). The nightly encrypted backup
+   (`docs/runbook-backups.md`) and Neon's restore window of at most 6 hours are the fallbacks.
 
 2. Apply, from the same checkout:
 
@@ -222,8 +255,10 @@ DATABASE_URL="<production>" npm run db:status   # exit 0, and your tag as "Lates
   before. Its deploy updates both the public site and the admin.
 - **Data change:** rebuild, so the pages carry it. Either wait for the nightly rebuild or redeploy
   the current production deployment in Vercel. Then check the pages in a browser.
+- **Either way:** reset `staging` from its parent, so previews see production's schema and data
+  again.
 
-Never ship with `vercel --prod` from a laptop: it skips the `check` gate.
+Never ship with `vercel --prod` from a laptop: it skips the `check` gate on both projects.
 
 ## Data-only migrations
 
@@ -274,11 +309,12 @@ Nothing on Neon is transactional and there is no down migration, so a rollback i
    on the new values.
 2. **The packet's rollback**, for a change applied by a release packet. Then see the note above about
    the mirroring migration.
-3. **Restore** to the restore point branch
-   (`neonctl branches restore <production branch> before-0022 --preserve-under-name <name>`), or
-   to a point in time within Neon's restore window, which is at most 6 hours on the Free plan. That
-   is why step 5 makes a restore point branch first. A restore loses every write since, including
-   member edits, submissions and audit rows. It is the owner's decision.
+3. **Restore** production from the restore point branch (Neon console → Branches → production →
+   Restore, keeping the current state under another name), or to a point in time within Neon's
+   restore window, which is at most 6 hours on the Free plan. That is why step 5 makes a restore
+   point branch first. Past that window, the nightly encrypted backup is the last resort
+   (`docs/runbook-backups.md`). A restore loses every write since, including member edits,
+   submissions and audit rows. It is the owner's decision.
 
 Do not delete or edit rows in `drizzle.__drizzle_migrations` to undo a migration. Deleting the
 newest row makes the next `db:migrate` run that file again. Deleting an older one only hides the

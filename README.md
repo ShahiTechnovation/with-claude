@@ -136,6 +136,12 @@ npm run db:import    # seed from src/data; idempotent
 TypeScript record, so running it against production would undo edits made through the admin,
 Baserow or member accounts.
 
+**The Neon `staging` branch.** Preview deployments, `vercel dev` and `vercel env pull` use `staging`,
+a branch of production, not production itself. It is reset from production after each production
+database change and otherwise weekly, so anything written there, `db:import` included, is undone by
+the next reset. It shares production's password, so treat the URL `vercel env pull` writes as a
+production credential. `docs/runbook-database-changes.md` has the details.
+
 ### Run the admin app
 
 ```bash
@@ -170,7 +176,8 @@ public site:
 | `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS` | Optional Privy settings                                             |
 | `BLOB_READ_WRITE_TOKEN`                                | Vercel Blob, for member uploads. Set by hand, not by the store link |
 | `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                     | Optional overrides for the event feed                               |
-| `LUMA_API_KEY`, `LUMA_WEBHOOK_SECRET`                  | Only for a calendar this account administers                        |
+| `LUMA_API_KEY`                                         | Leave unset: it would run beside the feed and promote events twice  |
+| `LUMA_WEBHOOK_SECRET`                                  | Only for a calendar this account administers                        |
 | `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                | Scheduled jobs, and rebuilds when content changes                   |
 | `BASEROW_*`                                            | Content operations. See `docs/baserow/setup.md`                     |
 
@@ -259,15 +266,19 @@ One-time setup for maintainers:
    `with-claude`, and turn `deployment_status` events off for both projects. GitHub runs a
    `deployment_status` workflow from the deployed commit, so a fork's preview could otherwise run
    its own workflow with this repository's secrets.
-2. **Deployment protection:** create a Protection Bypass for Automation secret in Vercel and store
-   it in GitHub Actions as `VERCEL_AUTOMATION_BYPASS_SECRET`. The check sends it to the preview's
-   own origin only, never along a redirect.
+2. **Deployment protection:** both projects use Standard Protection, which keeps every deployment
+   behind Vercel Authentication except the production domains, generated production
+   `*.vercel.app` addresses included. Create a Protection Bypass for Automation secret in Vercel
+   and store it in GitHub Actions as `VERCEL_AUTOMATION_BYPASS_SECRET`. The check sends it to the
+   preview's own origin only, never along a redirect.
 3. **First run:** open the run's `payload` job and confirm it prints `environment: preview` and
    `project.name: with-claude`. The smoke job filters on those values and skips silently if they
    differ.
-4. **Production gate:** under Vercel Settings → Build and Deployment → Deployment Checks, import
-   `check`, and add `smoke` once a production run has passed. A production build then goes live
-   only after both pass on its commit.
+4. **Production gate:** under Vercel Settings → Build and Deployment → Deployment Checks, both
+   projects import `check`, so a production build goes live only after `check` passes on its
+   commit. `smoke` is not imported: it reports on a deployment but does not hold it. A
+   `vercel --prod` deploy from a laptop skips the gate on both projects, so production deploys go
+   through `main` only.
 
 The same script runs locally against any URL:
 
@@ -308,18 +319,21 @@ takes.
 
 Defined in `vercel.json`. Times are UTC, with IST in brackets.
 
-| Path                          | Schedule      | Job                                               |
-| ----------------------------- | ------------- | ------------------------------------------------- |
-| `/api/cron/baserow-reconcile` | 21:15 (02:45) | Reconcile Baserow content into Neon, when enabled |
-| `/api/cron/events-sync`       | 21:45 (03:15) | Sync events from the Luma feed                    |
-| `/api/cron/rebuild`           | 22:30 (04:00) | Trigger a production build through a deploy hook  |
+| Path                          | Schedule      | Job                                                   |
+| ----------------------------- | ------------- | ----------------------------------------------------- |
+| `/api/cron/baserow-reconcile` | 21:15 (02:45) | Reconcile Baserow content into Neon, when enabled     |
+| `/api/cron/events-sync`       | 21:45 (03:15) | Sync events from the Luma feed                        |
+| `/api/cron/rebuild`           | 22:30 (04:00) | Trigger a production build through a deploy hook      |
+| `/api/cron/db-backup`         | 22:45 (04:15) | Encrypted database backup (`docs/runbook-backups.md`) |
 
 The nightly rebuild exists because event lifecycle is computed from the clock, so prerendered pages
 go stale without a commit; it is also the build that carries any change the rebuild limiter held
 back during the day. Create a deploy hook under Project Settings → Git → Deploy Hooks and set
 `VERCEL_DEPLOY_HOOK_URL` on both Vercel projects (the admin asks for rebuilds too). Vercel sets
-`CRON_SECRET`, and the routes refuse to run without it. Hobby crons fire anywhere inside the hour,
-so a sync that changes a public record asks for its own rebuild instead of relying on the order.
+`CRON_SECRET`, and the routes refuse to run without it. Hobby crons run once a day and only promise
+the hour. In practice each fires a fixed delay after its schedule, the same every night: the events
+sync at about 21:47 UTC and the nightly rebuild at about 23:13 UTC. A sync that changes a public
+record still asks for its own rebuild instead of relying on the order.
 
 ### Database changes
 
@@ -565,7 +579,8 @@ events, builders, projects or stories is `noindex` and left out of the sitemap.
 - Format the files you change with Prettier (`npx prettier --write <files>`).
 - Follow the design tokens and primitives for any UI change.
 - Never write to the production database from a branch. Migrations, backfills and imports against
-  production are run by a maintainer, from reviewed code, after a dry run.
+  production are run by a maintainer, from reviewed code, after a dry run. Writes from a preview or
+  `vercel dev` go to the Neon `staging` branch, and the next reset discards them.
 
 ## Security
 
