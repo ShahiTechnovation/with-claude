@@ -33,13 +33,14 @@ import {
   renderPlan,
   wantedPhotos,
 } from '../scripts/backfill/event-photos';
+import { recordsWithSyncedEvents } from './support/synced-events';
 
 let db: TestDatabase;
 const target = { databaseHost: 'pglite', databaseName: 'memory' };
 
 beforeEach(async () => {
   db = await createTestDatabase();
-  await importRecords(db as never);
+  await importRecords(db as never, recordsWithSyncedEvents);
 }, 180_000);
 
 afterEach(async () => {
@@ -205,20 +206,22 @@ describe('consent past the last confirmation', () => {
     const photo = (src: string) => [{ src, alt: src }];
     const record: Parameters<typeof eventsPastConsent>[1] = [
       { slug: 'on-the-cutoff', date: CONSENT_CONFIRMED_THROUGH, photos: photo('events/a.jpg') },
-      { slug: 'after-it', date: '2026-11-20', photos: photo('events/a.jpg') },
-      { slug: 'after-it-but-nothing-new', date: '2026-11-21', photos: photo('events/b.jpg') },
-      { slug: 'after-it-with-no-photos', date: '2026-11-22' },
+      { slug: 'after-it', date: '2026-12-13', photos: photo('events/a.jpg') },
+      { slug: 'after-it-but-nothing-new', date: '2026-12-14', photos: photo('events/b.jpg') },
+      { slug: 'after-it-with-no-photos', date: '2026-12-15' },
     ];
     expect(eventsPastConsent(['events/a.jpg'], record)).toEqual(['after-it']);
   });
 
   it('prints every confirmation, and a warning that does not stop apply', async () => {
-    // Remove one photograph each from 11 October, 7 November and 19 November so the plan inserts
-    // their media rows.
+    // Remove one photograph each from 11 October, 7 November, 19 November, 6 December and the
+    // synced 12 December event so the plan inserts their media rows.
     const paths = [
       'claude-code-impact-lab-october',
       'claude-code-workshop-7-november',
       'claude-code-workshop-19-november',
+      'claude-for-chartered-accountants-meetup-6-december',
+      'bhopal-elevencreative-claude-build-workshop',
     ].map((slug) => wantedPhotos().find((p) => p.eventSlug === slug)!.path);
     for (const path of paths) {
       const [media] = await db
@@ -231,7 +234,7 @@ describe('consent past the last confirmation', () => {
 
     const plan = await buildBackfillPlan(db as never);
     expect(plan.mediaInserts.map((row) => row.path).sort()).toEqual([...paths].sort());
-    // 11 October, 7 November and 19 November are covered.
+    // All five are covered.
     expect(plan.consentUnconfirmed).toEqual([]);
 
     const printed = renderPlan(plan);
@@ -239,7 +242,10 @@ describe('consent past the last confirmation', () => {
     expect(printed).toContain('confirmed by Vishal 2026-10-05 (VIS-14) for the events up to');
     expect(printed).toContain('confirmed by Vishal 2026-10-16 for 10 and 11 October,');
     expect(printed).toContain('and confirmed by Vishal 2026-11-12 for 23 October to 7 November,');
-    expect(printed).toContain('and confirmed by Vishal 2026-11-22 for 14 to 19 November.');
+    expect(printed).toContain('and confirmed by Vishal 2026-11-22 for 14 to 19 November,');
+    expect(printed).toContain(
+      'and confirmed by Vishal 2026-12-15 for 26 November and 6 and 12 December.',
+    );
     expect(printed).not.toContain('WARNING');
 
     const later = { ...plan, consentUnconfirmed: ['a-later-event'] };

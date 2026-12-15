@@ -1317,6 +1317,33 @@ export const events: CommunityEvent[] = [
       'At this Claude Community Bhopal meetup, working professionals shared how they use Claude in their day-to-day work. The discussion covered what context to include in a prompt, how to refine a first response and where Claude fell short.',
     registrationUrl: 'https://luma.com/claude-r38s',
     free: true,
+    // From the organisers’ original files: Aniket Sahu’s Drive folder, shared on 27 November 2026.
+    photos: [
+      {
+        src: 'events/claude-for-working-professionals-26-november-1.jpg',
+        alt: 'Attendees seated around café tables in a loose circle, a wall of wooden slats and framed prints behind them',
+      },
+      {
+        src: 'events/claude-for-working-professionals-26-november-2.jpg',
+        alt: 'Attendees talking at a long café table by the window, a Claude Community banner behind them',
+      },
+      {
+        src: 'events/claude-for-working-professionals-26-november-3.jpg',
+        alt: 'A person standing in the middle of a seated circle speaks to attendees in the café',
+      },
+      {
+        src: 'events/claude-for-working-professionals-26-november-4.jpg',
+        alt: 'A speaker stands among the tables, attendees listening from their seats, a Claude Community banner at the right',
+      },
+      {
+        src: 'events/claude-for-working-professionals-26-november-5.jpg',
+        alt: 'A wide view of the café, attendees seated in rows facing the front, a Claude Community banner at the right',
+      },
+      {
+        src: 'events/claude-for-working-professionals-26-november-6.jpg',
+        alt: 'Attendees seated at café tables, a speaker standing beside a Claude Community banner at the far end',
+      },
+    ],
   },
   {
     id: 'evt-bhopal-2026-11-29',
@@ -1353,5 +1380,28 @@ export const events: CommunityEvent[] = [
       'Claude for Chartered Accountants, a meetup for Chartered Accountants, CA students, auditors, tax consultants and finance professionals in Bhopal.',
     registrationUrl: 'https://luma.com/claude-m3ex',
     free: true,
+    // From the organisers’ original files: Aniket Sahu’s Drive folder, shared on 7 December 2026.
+    photos: [
+      {
+        src: 'events/claude-for-chartered-accountants-meetup-6-december-1.jpg',
+        alt: 'A group posing for a photo beside a Claude Community Bhopal banner, a projector on a table in front',
+      },
+      {
+        src: 'events/claude-for-chartered-accountants-meetup-6-december-2.jpg',
+        alt: 'A few participants seated at a round table, one smiling at the camera',
+      },
+      {
+        src: 'events/claude-for-chartered-accountants-meetup-6-december-3.jpg',
+        alt: 'Participants seated around a round table with a sticker-covered laptop',
+      },
+      {
+        src: 'events/claude-for-chartered-accountants-meetup-6-december-4.jpg',
+        alt: 'Participants at a round table with phones and laptops, one holding up a phone to take a photo',
+      },
+      {
+        src: 'events/claude-for-chartered-accountants-meetup-6-december-5.jpg',
+        alt: 'A speaker with a microphone stands beside a Claude Community Bhopal banner',
+      },
+    ],
   },
 ];
