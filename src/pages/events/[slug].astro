@@ -51,23 +51,11 @@ if (!event) throw new Error(`/events/${slug}/ is not a public event.`);
 
 const lifecycle = lifecycleOf(event);
 const speakers = selectors.speakersOf(event);
-const coHosts = selectors.coHostsOf(event);
-const ambassador = selectors.hostAmbassador(event);
+const hosts = selectors.namedHosts(event);
+const { coHosts, host: ambassador, credits: otherCredits } = hosts;
 // The one venue rule (README rule 2): no private address, no venue that is only the city.
 const venue = selectors.venueLabel(event);
 
-/**
- * The credited ambassadors other than the headline host.
- *
- * `primary_host` is excluded because it is `ambassador` above and printing it
- * twice would read as two hosts. `speaker` is excluded because the page
- * already has a speakers block sourced from `event_speakers` — the curated
- * archive's record of who talked — and listing the same person under both
- * would imply two separate contributions.
- */
-const otherCredits = selectors
-  .eventCredits(event)
-  .filter((entry) => entry.credit.role !== 'primary_host' && entry.credit.role !== 'speaker');
 const canRegister = isRegistrationOpen(event);
 /**
  * The registration href, with WITH CLAUDE attribution merged in. §26.
@@ -206,7 +194,7 @@ const entry = isForthcoming(event)
     : '';
 // A regex, not a URL parse that can throw: registrationLink() passes a non-URL through unchanged.
 const onLuma = /^https?:\/\/([^/?#]+\.)?(luma\.com|lu\.ma)([/?#:]|$)/i.test(registerHref ?? '');
-const organisations = listJoin(event.host.organisations ?? []);
+const organisations = listJoin(hosts.organisations);
 const hostHref = ambassador ? `/ambassadors/${ambassador.slug}/` : '';
 const hostTail = organisations ? `, with ${organisations}.` : '.';
 const hasHosts = Boolean(ambassador || organisations || coHosts.length || speakers.length);

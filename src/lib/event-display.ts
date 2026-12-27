@@ -1,4 +1,5 @@
 import type { CommunityEvent } from '@/data/types';
+import { feedEventAbout } from '../data/feed-event-about';
 
 /**
  * WHAT THE PUBLIC RECORD CLEANS ON THE WAY OUT.
@@ -59,19 +60,34 @@ const CITY_SPELLINGS: Record<string, string[]> = {
 const cityKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
- * Drop a leading "<city> |" when it names the event's own city.
+ * Drop a leading "<city> |" when it names the event's own city, and the other form a
+ * feed title takes: "<name> <city> | Claude Workshop".
  *
  * Only the event's city, or another spelling of it, is removed: "Claude Code |
- * Build Day" has a pipe too, and that prefix is part of the name.
+ * Build Day" has a pipe too, and that prefix is part of the name. The trailing form
+ * needs "Claude" in what is left, so a place such as "Navi Mumbai" is not cut in two,
+ * and is left alone after "in", "at", "of" or "for", where the city ends the phrase.
  */
 export function stripCityPrefix(title: string, cityName: string | undefined): string {
-  const match = /^([^|]{2,40})\|\s*(\S.*)$/.exec(title);
-  if (!match || !cityName) return title;
-
-  const prefix = cityKey(match[1]);
+  if (!cityName) return title;
   const city = cityKey(cityName);
-  const sameCity = prefix === city || (CITY_SPELLINGS[city] ?? []).includes(prefix);
-  return sameCity ? match[2].trim() : title;
+  // Longest first, so "New Delhi" is taken whole before "Delhi".
+  const spellings = [city, ...(CITY_SPELLINGS[city] ?? [])].sort((a, b) => b.length - a.length);
+
+  const leading = /^([^|]{2,40})\|\s*(\S.*)$/.exec(title);
+  if (leading && spellings.includes(cityKey(leading[1]))) return leading[2].trim();
+
+  const trailing = /^([^|]+)\|\s*Claude Workshop\s*$/i.exec(title);
+  if (!trailing) return title;
+  const words = trailing[1].trim().split(/\s+/);
+  for (const spelling of spellings) {
+    const size = spelling.split(' ').length;
+    const name = words.slice(0, -size);
+    if (cityKey(words.slice(-size).join(' ')) !== spelling) continue;
+    const rest = name.join(' ');
+    if (/\bclaude\b/i.test(rest) && !/\b(in|at|of|for)$/i.test(rest)) return rest;
+  }
+  return title;
 }
 
 /**
@@ -180,8 +196,9 @@ const sameText = (a: string, b: string) => cityKey(a) === cityKey(b);
 /**
  * The summary a card, a search result or a meta tag may print: the event's own, unless it is
  * empty, the feed's wrapper (or just its link line), or only repeats the title (what the sync
- * stores when the feed has no text); then a sentence built only from the record's own facts:
- * "A Claude Community workshop in Bhopal."
+ * stores when the feed has no text). Then, while the record has no description either, the text
+ * held for that page in `feedEventAbout`; failing that, a sentence built only from the record's
+ * own facts: "A Claude Community workshop in Bhopal."
  */
 export function eventSummary(event: CommunityEvent, cityName: string): string {
   const summary = event.summary?.trim() ?? '';
@@ -192,6 +209,9 @@ export function eventSummary(event: CommunityEvent, cityName: string): string {
       keepDash(stripCityPrefix(event.title, cityName)),
     );
   if (summary && feedDescription(summary) && !repeatsTitle) return event.summary;
+
+  const described = feedDescription(event.description)?.trim();
+  if (!described && Object.hasOwn(feedEventAbout, event.slug)) return feedEventAbout[event.slug];
 
   const noun = kindNoun(eventKind(event));
   return `A Claude Community ${noun}${cityName ? ` in ${cityName}` : ''}.`;

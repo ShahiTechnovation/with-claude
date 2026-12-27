@@ -232,6 +232,38 @@ export class RecordSelectors {
       .filter((builder): builder is Builder => Boolean(builder));
   }
 
+  /**
+   * Who a page names as hosting, each person once whatever mix of credits the record
+   * holds: the host Ambassador, then other credits (the weightiest role wins), then
+   * co-hosts, then organisations.
+   */
+  namedHosts(event: CommunityEvent) {
+    const host = this.hostAmbassador(event);
+    const named = new Set<string>();
+    const first = (name: string) => {
+      const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (named.has(key)) return false;
+      named.add(key);
+      return true;
+    };
+    if (host) first(host.name);
+
+    return {
+      host,
+      // Listed only beside a headline host. Speakers have their own list on the page.
+      credits: host
+        ? this.eventCredits(event).filter(
+            ({ credit, ambassador }) =>
+              credit.role !== 'primary_host' && credit.role !== 'speaker' && first(ambassador.name),
+          )
+        : [],
+      coHosts: this.coHostsOf(event).filter((builder) =>
+        first(this.ambassadorForBuilder(builder)?.name ?? builder.name),
+      ),
+      organisations: (event.host.organisations ?? []).filter(first),
+    };
+  }
+
   creditsFor(event: CommunityEvent): string[] {
     return [
       this.hostAmbassador(event)?.name,

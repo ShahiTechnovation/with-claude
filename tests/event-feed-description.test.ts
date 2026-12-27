@@ -22,7 +22,7 @@ const WRAPPER_WORDS =
 
 const feedEvent = (over: Partial<CommunityEvent> = {}): CommunityEvent => ({
   id: 'evt-feed',
-  slug: 'bhopal-claude-code-workshop-l5j0wisz',
+  slug: 'bhopal-claude-code-workshop',
   status: 'published',
   title: 'Bhopal | Claude Code Workshop',
   host: { credits: [] },

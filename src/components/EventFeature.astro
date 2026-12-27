@@ -69,9 +69,10 @@ const entry = event
           : ''
     }.`
   : '';
-const host = event ? selectors.hostAmbassador(event) : undefined;
+const hosts = event ? selectors.namedHosts(event) : undefined;
+const host = hosts?.host;
 const hostInitials = host ? initials(host.name) : '';
-const organisations = listJoin(event?.host.organisations ?? []);
+const organisations = listJoin(hosts?.organisations ?? []);
 // The "Hosted by" sentence is one line under prettier-ignore: Prettier would put the tail on a
 // line of its own, and Astro 7 renders that line break as a space before the full stop.
 const register =
