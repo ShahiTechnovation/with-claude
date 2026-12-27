@@ -41,10 +41,15 @@ export async function picture(format: Format, options: Picture = {}): Promise<Bu
   const red = await sharp({ create: { ...corner, channels: 4, background: '#ff0000' } })
     .png()
     .toBuffer();
-  const base = options.noisy
-    ? { channels: 3 as const, noise: { type: 'gaussian' as const, mean: 128, sigma: 40 } }
-    : { channels: 4 as const, background: options.transparent ? '#00000000' : '#3355aa' };
-  const upright = await sharp({ create: { width, height, ...base } as sharp.Create })
+  const upright = await sharp({
+    create: {
+      width,
+      height,
+      channels: options.noisy ? 3 : 4,
+      background: options.transparent ? '#00000000' : '#3355aa',
+      noise: options.noisy ? { type: 'gaussian', mean: 128, sigma: 40 } : undefined,
+    },
+  })
     .composite([{ input: red, left: 0, top: 0 }])
     .png()
     .toBuffer();

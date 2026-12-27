@@ -41,7 +41,7 @@ class FakeImage {
 }
 
 /** Every second pixel of a half-size copy, and so on. Good enough to see where things ended up. */
-function scaled(from: Pixels, width: number, height: number): Uint8ClampedArray {
+function scaled(from: Pixels, width: number, height: number) {
   const out = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     const row = Math.floor((y * from.height) / height) * from.width;
@@ -69,7 +69,7 @@ function fakeCanvas(safari: boolean) {
       const raw = { width: canvas.width, height: canvas.height, channels: 4 as const };
       let image = sharp(Buffer.from(canvas.pixels), { raw });
       if (safari) image = image.withExif({ IFD0: { Orientation: '1' } });
-      let file =
+      let file: Buffer =
         type === 'image/png'
           ? await image.png().toBuffer()
           : await image
