@@ -1,0 +1,56 @@
+name: Nightly check
+
+# The second clock of the nightly alert (src/server/nightly.ts). Vercel's own
+# cron asks the site to check last night's backup, event sync and rebuild at
+# about 01:00 UTC. This asks again about two hours later, from outside Vercel,
+# so the alert still works on the day Vercel's crons stop. The site never emails
+# twice about one night.
+#
+# When the site cannot be reached, or found a problem and could not send its
+# email, this run fails, and GitHub's email about the failed run is the alert.
+# GitHub sends that to whoever added this file or last changed its `cron` line.
+#
+# There is no secret here. The site accepts the token GitHub signs for this
+# file on main (src/server/http/github-actions.ts) and nothing else.
+#
+# GitHub may start a scheduled run late, and stops scheduling in a public
+# repository after 60 days without activity.
+on:
+  schedule:
+    - cron: '23 3 * * *' # 8:53 AM IST
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Only send a test email
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the site to check last night's jobs
+        env:
+          CHECK_URL: https://www.withclaude.in/api/cron/nightly-check/
+          QUERY: ${{ inputs.test && '?test=1' || '' }}
+        # The log is public, so it shows the status and whether an email was sent,
+        # and not which job failed.
+        run: |
+          for attempt in 1 2 3; do
+            [ "$attempt" = 1 ] || sleep 60
+            token=$(curl -sS --fail --max-time 30 \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CHECK_URL" | jq -er .value) || continue
+            echo "::add-mask::$token"
+            status=$(curl -sS -o answer.json -w '%{http_code}' --max-time 60 \
+              -H "Authorization: Bearer $token" "$CHECK_URL$QUERY") || true
+            alert=$(jq -r '.alert // "unknown"' answer.json 2>/dev/null) || alert=unknown
+            echo "Attempt $attempt: the site answered $status, alert: $alert"
+            [ "$status" = 200 ] && exit 0
+          done
+          echo "::error::Last night's backup, event sync and site rebuild may have failed. The site could not check them, or could not send its email about them."
+          exit 1
