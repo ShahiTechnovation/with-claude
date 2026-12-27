@@ -8,8 +8,9 @@
  *
  *   upload    browser → Blob, authorised by `/api/media/upload` for ONE project
  *   record    `recordCoverUpload()` — from Blob's completion callback, or from
- *             `/api/media/confirm` after the server has checked the blob exists
- *             (the callback cannot reach `localhost`, and can be dropped)
+ *             `/api/media/confirm` (the callback cannot reach `localhost`, and
+ *             can be dropped). Both go through `acceptUpload()`, which reads
+ *             the stored file and checks it first
  *   attach    `attachCover()` — verifies the media row belongs to this project
  *             and is not deleted, then sets `image_id` (and `image_path` to the
  *             same Blob URL, for readers that only know the column)
@@ -24,20 +25,23 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from '../../../db/schema';
+import type { SavedImageType } from '../../lib/image-blocks';
 
 type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /** 5 MB. Enforced by Blob via `maximumSizeInBytes`, and re-checked on confirm. */
 export const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
-/** SVG is absent on purpose: it is a document that can carry script. */
+/**
+ * What is stored. The picker offers more (`IMAGE_TYPES` in `upload-image.ts`), and the
+ * browser saves those as one of these first. SVG is absent on purpose: it is a document that
+ * can carry script.
+ */
 export const ALLOWED_COVER_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
-  'image/gif',
-  'image/avif',
-] as const;
+] as const satisfies readonly SavedImageType[];
 
 /** Every member upload for a project lives under this prefix. */
 export function coverPathPrefix(projectId: string): string {
@@ -88,11 +92,36 @@ export type RecordResult =
   | { ok: false; status: 403 | 404 | 422; error: string };
 
 /**
+ * The answer for an upload that already has a row: its id, or a refusal when the
+ * row is for another project or another member. `null` when there is no row yet.
+ */
+export async function findRecordedUpload(
+  db: AnyDatabase,
+  upload: { memberId: string; projectId: string | null; url: string },
+): Promise<RecordResult | null> {
+  const [row] = await db
+    .select({
+      id: schema.media.id,
+      projectId: schema.media.projectId,
+      ownerMemberId: schema.media.ownerMemberId,
+    })
+    .from(schema.media)
+    .where(eq(schema.media.blobUrl, upload.url));
+  if (!row) return null;
+  const same = upload.projectId
+    ? row.projectId === upload.projectId
+    : row.ownerMemberId === upload.memberId;
+  return same
+    ? { ok: true, mediaId: row.id, url: upload.url }
+    : { ok: false, status: 403, error: 'That image belongs elsewhere.' };
+}
+
+/**
  * Record (or find) the media row for an uploaded cover. Idempotent per URL:
  * the Blob callback and the confirm route may both arrive, in either order.
  *
- * `facts` must come from the server — Blob's signed callback, or `head()` —
- * never from the browser's description of what it uploaded.
+ * `facts` must come from the server's own reading of the stored file
+ * (`acceptUpload()`), never from the browser's description of what it uploaded.
  */
 export async function recordCoverUpload(
   db: AnyDatabase,
@@ -103,7 +132,7 @@ export async function recordCoverUpload(
     return { ok: false, status: 422, error: 'That upload is not one of this project’s images.' };
   }
   if (!(ALLOWED_COVER_TYPES as readonly string[]).includes(facts.contentType)) {
-    return { ok: false, status: 422, error: 'Covers must be JPEG, PNG, WebP, GIF or AVIF.' };
+    return { ok: false, status: 422, error: 'Covers must be JPEG, PNG or WebP.' };
   }
   if (facts.size > MAX_COVER_BYTES) {
     return { ok: false, status: 422, error: 'Covers must be 5 MB or smaller.' };
@@ -112,16 +141,8 @@ export async function recordCoverUpload(
   return db.transaction(async (tx) => {
     // Serialise the two possible writers for one URL.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${facts.url}))`);
-    const [existing] = await tx
-      .select({ id: schema.media.id, projectId: schema.media.projectId })
-      .from(schema.media)
-      .where(eq(schema.media.blobUrl, facts.url));
-    if (existing) {
-      if (existing.projectId !== input.projectId) {
-        return { ok: false as const, status: 403 as const, error: 'That image belongs elsewhere.' };
-      }
-      return { ok: true as const, mediaId: existing.id, url: facts.url };
-    }
+    const existing = await findRecordedUpload(tx, { ...input, url: facts.url });
+    if (existing) return existing;
     const [row] = await tx
       .insert(schema.media)
       .values({
@@ -205,23 +226,19 @@ export async function recordAvatarUpload(
     return { ok: false, status: 422, error: 'That upload is not your portrait.' };
   }
   if (!(ALLOWED_COVER_TYPES as readonly string[]).includes(facts.contentType)) {
-    return { ok: false, status: 422, error: 'Portraits must be JPEG, PNG, WebP, GIF or AVIF.' };
+    return { ok: false, status: 422, error: 'Portraits must be JPEG, PNG or WebP.' };
   }
   if (facts.size > MAX_COVER_BYTES) {
     return { ok: false, status: 422, error: 'Portraits must be 5 MB or smaller.' };
   }
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${facts.url}))`);
-    const [existing] = await tx
-      .select({ id: schema.media.id, ownerMemberId: schema.media.ownerMemberId })
-      .from(schema.media)
-      .where(eq(schema.media.blobUrl, facts.url));
-    if (existing) {
-      if (existing.ownerMemberId !== input.memberId) {
-        return { ok: false as const, status: 403 as const, error: 'That image belongs elsewhere.' };
-      }
-      return { ok: true as const, mediaId: existing.id, url: facts.url };
-    }
+    const existing = await findRecordedUpload(tx, {
+      memberId: input.memberId,
+      projectId: null,
+      url: facts.url,
+    });
+    if (existing) return existing;
     const [row] = await tx
       .insert(schema.media)
       .values({
