@@ -25,7 +25,7 @@ const LINK_LINE = 'Get up-to-date information at: https://luma.com/claude-064n';
 
 const feedEvent = (over: Partial<CommunityEvent> = {}): CommunityEvent => ({
   id: 'evt-feed',
-  slug: 'bhopal-claude-code-workshop-l5j0wisz',
+  slug: 'bhopal-claude-code-workshop',
   status: 'published',
   title: 'Bhopal | Claude Code Workshop',
   host: { credits: [] },

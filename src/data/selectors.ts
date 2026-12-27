@@ -1,7 +1,7 @@
 import { istInstant } from '@/lib/datetime';
 import { cityState, cityStateRank } from '@/lib/city';
 import { lifecycleOf } from '@/lib/status';
-import { displayEvent } from '@/lib/event-display';
+import { displayEvent, venuePlace } from '@/lib/event-display';
 import {
   leaderboard,
   standingOf,
@@ -232,6 +232,38 @@ export class RecordSelectors {
       .filter((builder): builder is Builder => Boolean(builder));
   }
 
+  /**
+   * Who a page names as hosting, each person once whatever mix of credits the record
+   * holds: the host Ambassador, then other credits (the weightiest role wins), then
+   * co-hosts, then organisations.
+   */
+  namedHosts(event: CommunityEvent) {
+    const host = this.hostAmbassador(event);
+    const named = new Set<string>();
+    const first = (name: string) => {
+      const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (named.has(key)) return false;
+      named.add(key);
+      return true;
+    };
+    if (host) first(host.name);
+
+    return {
+      host,
+      // Listed only beside a headline host. Speakers have their own list on the page.
+      credits: host
+        ? this.eventCredits(event).filter(
+            ({ credit, ambassador }) =>
+              credit.role !== 'primary_host' && credit.role !== 'speaker' && first(ambassador.name),
+          )
+        : [],
+      coHosts: this.coHostsOf(event).filter((builder) =>
+        first(this.ambassadorForBuilder(builder)?.name ?? builder.name),
+      ),
+      organisations: (event.host.organisations ?? []).filter(first),
+    };
+  }
+
   creditsFor(event: CommunityEvent): string[] {
     return [
       this.hostAmbassador(event)?.name,
@@ -244,8 +276,10 @@ export class RecordSelectors {
     const { name, address, private: isPrivate } = event.venue;
     if (isPrivate) return undefined;
     const city = this.cityName(event.citySlug);
-    if (name === city) return undefined;
-    return address && address !== city && !name.includes(address) ? `${name}, ${address}` : name;
+    // A hand-added venue has its place and address apart; the feed writes both into the name.
+    const place = address ? name : venuePlace(name);
+    if (place === city) return undefined;
+    return address && address !== city && !name.includes(address) ? `${name}, ${address}` : place;
   }
 
   eventsHostedBy(ambassadorSlug: string): CommunityEvent[] {
