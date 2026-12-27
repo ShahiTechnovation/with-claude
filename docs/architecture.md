@@ -207,21 +207,37 @@ now that publishing is not instant is an open copy decision.
 ## 5. Media
 
 ```
+browser → resaveImage()                      → a copy that holds only the picture
 browser → POST /api/media/upload (authorise) → short-lived token
-browser → Vercel Blob (direct upload)        → bytes never touch our function
-Blob    → onUploadCompleted                  → row in `media`
+browser → Vercel Blob (direct upload)        → the copy, without passing through us
+Blob    → onUploadCompleted                  → stored file checked, row in `media`
+browser → POST /api/media/confirm            → the same, if Blob was not first
 ```
+
+A photo file also says where, when and with what it was taken (EXIF, XMP,
+IPTC), and none of that is stored. The browser turns the photo upright, shrinks
+it to at most 1,600 px and saves it as a new JPEG, or as a PNG when parts of it
+are see-through (`src/lib/resave-image.ts`). When it cannot open the file,
+nothing is uploaded and the member is asked for a JPEG.
+
+The server does not rely on that. `acceptUpload()` is the only way to a row,
+for the callback and for the confirm route. It reads the whole stored file and
+accepts a JPEG, PNG or WebP of at most 5 MB that holds nothing but the picture
+(`checkImage()`). Any other file is deleted and gets no row. If Blob cannot be
+read, nothing is recorded and Blob sends its callback again.
 
 Authorisation happens in `onBeforeGenerateToken` and **only** there. By the
 time `onUploadCompleted` runs the bytes are already stored, so a check there
-decides whether to _record_ an upload, not whether to _permit_ it. The client
-payload names a `projectId` and the route verifies the caller may edit it using
-`canEditProject()` — the same check the edit and publish routes use.
+decides whether to _keep_ an upload, not whether to _permit_ it. The client
+payload names a `projectId` and the route verifies with `memberCan()` that the
+caller may add media to it.
 
 Stored in `media`: `owner_member_id`, `project_id` (migration 0011),
-`blob_url`, `pathname`, `mime_type`, `size_bytes` (from Blob, not from the
-client), `alt` (NOT NULL), `caption`, `status`. Uploads land `staged`: an
-upload is not a publication. Allowed types are an explicit list —
+`blob_url`, `pathname`, `mime_type` and `size_bytes` (from the stored file, not
+from the client), `alt` (NOT NULL), `caption`, `status`. Uploads land
+`staged`: an upload is not a publication. Stored types are an explicit list:
+JPEG, PNG and WebP. A member can also pick a GIF or an AVIF, which the browser
+saves as one of these (an animated GIF becomes a still picture).
 `image/svg+xml` is excluded because an SVG is a scriptable document served to
 browsers.
 
