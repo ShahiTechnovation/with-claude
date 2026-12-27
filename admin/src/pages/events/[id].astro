@@ -1,0 +1,203 @@
+---
+import Admin from '@/layouts/Admin.astro';
+import { eventPhotos } from '@/server/photos';
+import { UUID } from '@/server/moderation';
+import { ALT_MAX, eventDate } from '@/components/photos/wording';
+
+export const prerender = false;
+
+/**
+ * ONE EVENT'S PHOTOS.
+ *
+ * The page carries the first document and the markup; `@/components/photos/panel` fills it in and
+ * calls the photo routes. What the website shows is always said as "after its next update": the
+ * pages are built ahead of time, and only Publish, Remove and Restore ask for a build.
+ */
+const id = Astro.params.id ?? '';
+const doc = UUID.test(id) ? await eventPhotos(id) : null;
+if (!doc) return new Response('Event not found.', { status: 404 });
+
+const { page } = doc.event;
+---
+
+<Admin title={`Photos: ${doc.event.title}`} active="/events">
+  <p><a href="/events">&larr; All events</a></p>
+  <div class="page-head">
+    <h1>{doc.event.title}</h1>
+    <p>{eventDate(doc.event.date)} · {doc.event.city}</p>
+    {
+      page && (
+        <a href={page} target="_blank" rel="noopener">
+          See the event page<span class="visually-hidden"> (opens in a new tab)</span> ↗
+        </a>
+      )
+    }
+  </div>
+
+  <noscript><p class="notice notice-error">This page needs JavaScript.</p></noscript>
+
+  <div class="photos" id="photos" data-initial={JSON.stringify(doc)}>
+    <section class="panel">
+      <h2>Add photos</h2>
+      <p class="notice notice-info" data-el="uploads-off">
+        Adding new photos is not switched on yet: the storage for them has not been set up. You can
+        order, describe, remove and restore the photos below.
+      </p>
+      <div class="drop" data-el="drop" hidden>
+        <label for="files">Choose photos, or drop them here</label>
+        <input
+          id="files"
+          data-el="files"
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          aria-describedby="files-hint"
+        />
+        <p id="files-hint" class="photo-hint">
+          JPEG, PNG or WebP. Each one is made smaller, and its location and camera details are
+          removed, before it leaves this computer. Nobody sees it on the website until you publish.
+        </p>
+      </div>
+      <ul class="photo-list" data-el="queue" aria-label="Files being added" hidden></ul>
+    </section>
+
+    <section class="panel">
+      <h2 data-el="heading" tabindex="-1">Photos<span data-el="count"></span></h2>
+      <p class="photo-hint" data-el="order-hint">
+        In the order the website shows them. Alt text describes the photo for people who cannot see
+        it, and saves when you leave its box.
+      </p>
+      <p class="photo-hint" data-el="empty" hidden>No photos on this event yet.</p>
+      <ol class="photo-list" data-el="photos"></ol>
+      <p class="visually-hidden" role="status" data-el="announce"></p>
+    </section>
+
+    <section class="panel" data-el="removed-section" hidden>
+      <h2>Removed<span data-el="removed-count"></span></h2>
+      <ul class="photo-list" data-el="removed-list"></ul>
+    </section>
+
+    <section class="publish-bar" aria-label="Publish" data-el="bar">
+      <p class="notice notice-ok" role="status" data-el="status" hidden></p>
+      <p class="notice notice-error" role="alert" data-el="alert" hidden></p>
+      <div class="consent" data-el="consent-row" hidden>
+        <input id="consent" type="checkbox" data-el="consent" />
+        <label for="consent">
+          The people in these photos registered for this event and accepted its terms, which allow
+          photos on the website.
+        </label>
+      </div>
+      <div class="publish-row">
+        <div>
+          <p data-el="summary"></p>
+          <p class="photo-hint" id="publish-blocked" data-el="blocked"></p>
+        </div>
+        <button
+          class="btn btn-solid"
+          type="button"
+          data-el="publish"
+          aria-describedby="publish-blocked">Publish changes</button
+        >
+      </div>
+    </section>
+
+    <dialog class="remove-dialog" data-el="remove-dialog" aria-labelledby="remove-title">
+      <form method="dialog">
+        <h2 id="remove-title" data-el="remove-title"></h2>
+        <p class="photo-hint" data-el="remove-alt"></p>
+        <p data-el="remove-text"></p>
+        <div class="actions">
+          <button class="btn" value="">Keep it</button>
+          <button class="btn btn-danger" value="remove">Remove photo</button>
+        </div>
+      </form>
+    </dialog>
+
+    <template data-el="photo-card">
+      <li class="photo-card" tabindex="-1">
+        <div class="photo-thumb"><img data-el="img" alt="" loading="lazy" decoding="async" /></div>
+        <div class="photo-body">
+          <p class="photo-top">
+            <span class="num" data-el="number"></span>
+            <span class="chip" data-el="state"></span>
+            <span class="photo-hint" data-el="lead" hidden>Leads the event page</span>
+          </p>
+          <div>
+            <label data-el="alt-label"
+              >Alt text<span class="visually-hidden" data-el="alt-for"></span></label
+            >
+            <textarea data-el="alt" rows="2" maxlength={ALT_MAX}></textarea>
+            <p class="photo-hint alt-row">
+              <span data-el="alt-note"></span>
+              <button class="btn btn-quiet" type="button" data-el="alt-retry" hidden
+                >Try again</button
+              >
+            </p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-quiet" type="button" data-el="up"
+              >Move up<span class="visually-hidden" data-el="up-for"></span></button
+            >
+            <button class="btn btn-quiet" type="button" data-el="down"
+              >Move down<span class="visually-hidden" data-el="down-for"></span></button
+            >
+            <label class="photo-position"
+              >Position<span class="visually-hidden" data-el="position-for"></span>
+              <select data-el="position"></select>
+            </label>
+            <button class="btn btn-danger" type="button" data-el="remove"
+              >Remove<span class="visually-hidden" data-el="remove-for"></span></button
+            >
+          </div>
+        </div>
+      </li>
+    </template>
+
+    <template data-el="removed-card">
+      <li class="photo-card is-removed">
+        <div class="photo-thumb"><img data-el="img" alt="" loading="lazy" decoding="async" /></div>
+        <div class="photo-body">
+          <p data-el="removed-alt"></p>
+          <p class="photo-hint" data-el="removed-when"></p>
+          <p class="photo-hint is-error" data-el="still-public" hidden>
+            Still public: the website has not been told to take it down.
+          </p>
+          <div class="actions">
+            <button class="btn btn-danger" type="button" data-el="tell-again" hidden
+              >Tell the website again</button
+            >
+            <button class="btn" type="button" data-el="restore"
+              >Restore<span class="visually-hidden" data-el="restore-for"></span></button
+            >
+          </div>
+        </div>
+      </li>
+    </template>
+
+    <template data-el="file-row">
+      <li class="photo-card">
+        <div class="photo-thumb"><img data-el="file-img" alt="" /></div>
+        <div class="photo-body">
+          <p class="photo-file" data-el="file-name"></p>
+          <progress data-el="file-progress" max="1" aria-label="Upload progress" hidden></progress>
+          <p class="photo-hint" data-el="file-note" role="status"></p>
+          <div class="actions">
+            <button class="btn" type="button" data-el="file-retry" hidden
+              >Retry<span class="visually-hidden" data-el="file-retry-for"></span></button
+            >
+            <button class="btn btn-quiet" type="button" data-el="file-dismiss"
+              >Take off the list<span class="visually-hidden" data-el="file-dismiss-for"
+              ></span></button
+            >
+          </div>
+        </div>
+      </li>
+    </template>
+  </div>
+</Admin>
+
+<script>
+  import { mountPhotos } from '@/components/photos/panel';
+
+  mountPhotos(document.getElementById('photos')!);
+</script>

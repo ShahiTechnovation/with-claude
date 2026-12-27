@@ -630,6 +630,338 @@ td .actions {
   font-size: 0.8rem;
 }
 
+/* --- Events and photos --------------------------------------------------- */
+
+.search {
+  margin-bottom: var(--s-5);
+}
+
+.search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.search-row input {
+  flex: 1 1 14rem;
+  max-width: 26rem;
+  width: auto;
+}
+
+/* The space is the title's, so a chip that wraps lines up under it. */
+.event-list td:first-child a {
+  margin-right: var(--s-2);
+}
+
+.event-list-count .chip {
+  margin-left: var(--s-2);
+}
+
+.event-list-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.event-list-none {
+  color: var(--ink-3);
+}
+
+/* On a phone the date and city move under the title, so the table never scrolls sideways. */
+.event-list-meta {
+  display: none;
+  margin-top: var(--s-1);
+  font-size: var(--t-small);
+  color: var(--ink-3);
+}
+
+@media (max-width: 40rem) {
+  .event-list-meta {
+    display: block;
+  }
+
+  .event-list :is(th, td):nth-child(2),
+  .event-list :is(th, td):nth-child(3) {
+    display: none;
+  }
+
+  .event-list td:first-child a {
+    display: inline-block;
+    padding-block: var(--s-1);
+  }
+}
+
+/* The panel shows and hides parts that set their own display, which would beat the attribute. */
+.photos [hidden][hidden] {
+  display: none;
+}
+
+.photo-hint {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--ink-3);
+}
+
+.photo-hint.is-error,
+.photo-hint .is-error {
+  color: var(--stop);
+}
+
+.alt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.photo-body .alt-row:has(.btn:not([hidden])) {
+  margin-top: var(--s-2);
+}
+
+.photo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.photo-card {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--s-4) var(--s-5);
+  padding-block: var(--s-4);
+  border-top: 1px solid var(--rule);
+}
+
+.photo-card:first-child {
+  border-top: 0;
+}
+
+.photo-card:focus-visible,
+.panel > h2:focus-visible,
+.publish-bar input:focus-visible,
+.drop input:focus-visible {
+  outline: 2px solid var(--clay-deep);
+  outline-offset: 2px;
+}
+
+/* The whole frame, never a crop: this is where somebody checks who is in it. */
+.photo-thumb {
+  aspect-ratio: 4 / 3;
+  background: var(--paper-sunk);
+  border-radius: var(--radius);
+}
+
+.photo-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.photo-thumb img:not([src]) {
+  visibility: hidden;
+}
+
+.photo-body {
+  display: grid;
+  gap: var(--s-3);
+  align-content: start;
+}
+
+.photo-body p {
+  margin: 0;
+}
+
+/* As tall as its text where the browser can; two rows elsewhere. */
+.photo-body textarea {
+  min-height: 4.5rem;
+  field-sizing: content;
+}
+
+.photos .panel > .notice:last-of-type {
+  margin-bottom: 0;
+}
+
+.photo-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.chip[data-photo='live'] {
+  color: var(--ok);
+  background: var(--ok-tint);
+}
+.chip[data-photo='waiting'] {
+  color: var(--warn);
+  background: var(--warn-tint);
+}
+.chip[data-photo='staged'] {
+  color: var(--clay-deep);
+  background: var(--clay-tint);
+}
+
+.photo-card .btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.photo-position {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+}
+
+.photo-card .btn-danger {
+  margin-left: auto;
+}
+
+.photo-card.is-removed {
+  grid-template-columns: 8rem minmax(0, 1fr);
+}
+
+.photo-card.is-removed .btn-danger {
+  margin-left: 0;
+}
+
+.photo-file {
+  overflow-wrap: anywhere;
+}
+
+.photo-card progress {
+  width: 100%;
+  accent-color: var(--clay-deep);
+}
+
+.drop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-5);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius);
+}
+
+.drop.is-over {
+  border-color: var(--clay-deep);
+  background: var(--clay-tint);
+}
+
+.drop label {
+  margin: 0;
+}
+
+.drop input {
+  max-width: 100%;
+}
+
+/* The browser's own button, dressed as .btn. */
+.drop input::file-selector-button {
+  margin-right: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: var(--track-meta);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* Stays in view, so Publish and what it last said are never a scroll away. */
+.publish-bar {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--ink);
+  background: var(--paper-raised);
+}
+
+.publish-bar p {
+  margin: 0;
+}
+
+.publish-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3) var(--s-5);
+}
+
+.consent {
+  display: flex;
+  align-items: start;
+  gap: var(--s-3);
+}
+
+.consent input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--clay-deep);
+}
+
+/* A sentence somebody agrees to is read, not scanned. */
+.consent label {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--t-small);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.remove-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  padding: var(--s-5);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.remove-dialog::backdrop {
+  background: rgb(22 20 14 / 0.45);
+}
+
+.remove-dialog h2 {
+  margin-bottom: var(--s-2);
+}
+
+.remove-dialog .actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 40rem) {
+  .photo-card,
+  .photo-card.is-removed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .photo-card .actions {
+    gap: var(--s-2);
+  }
+
+  .publish-bar {
+    margin-inline: calc(-1 * var(--s-4));
+    padding: var(--s-3) var(--s-4);
+  }
+
+  .publish-row .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
 /* --- Login -------------------------------------------------------------- */
 
 .login {

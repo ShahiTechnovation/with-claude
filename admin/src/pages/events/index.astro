@@ -1,0 +1,89 @@
+---
+import Admin from '@/layouts/Admin.astro';
+import { photoEvents } from '@/server/photos';
+import { eventDate } from '@/components/photos/wording';
+
+export const prerender = false;
+
+/**
+ * EVERY EVENT, NEWEST FIRST, AND HOW MANY PHOTOS IT HAS.
+ *
+ * The way in to an event's photos. Nothing is edited here: an event's own details come from the
+ * record or from the Luma sync, and this list only says what they are.
+ */
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const wanted = q.toLowerCase();
+const events = (await photoEvents()).filter((event) =>
+  `${event.title} ${event.city}`.toLowerCase().includes(wanted),
+);
+---
+
+<Admin title="Events" active="/events">
+  <div class="page-head">
+    <h1>Events</h1>
+    <p class="hint">Open an event to add, order, describe or remove its photos.</p>
+  </div>
+
+  <form class="search" method="GET" role="search">
+    <label for="q">Search by event or city</label>
+    <div class="search-row">
+      <input id="q" name="q" type="text" value={q} autocomplete="off" />
+      <button class="btn" type="submit">Search</button>
+      {q && <a href="/events">Show all events</a>}
+    </div>
+  </form>
+
+  {
+    q && (
+      <p>
+        {events.length === 1 ? '1 event matches' : `${events.length} events match`} “{q}”.
+      </p>
+    )
+  }
+
+  {
+    events.length === 0 ? (
+      <p class="empty">{q ? 'Try a shorter word, or show all events.' : 'No events yet.'}</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="event-list">
+          <thead>
+            <tr>
+              <th scope="col">Event</th>
+              <th scope="col">Date</th>
+              <th scope="col">City</th>
+              <th scope="col">Photos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map(({ id, title, date, city, page, counts }) => (
+              <tr>
+                <td>
+                  <a href={`/events/${id}`}>{title}</a>
+                  {!page && (
+                    <span class="chip" data-status="draft">
+                      Not on the website
+                    </span>
+                  )}
+                  <span class="event-list-meta">
+                    {eventDate(date)} · {city}
+                  </span>
+                </td>
+                <td class="num">{eventDate(date)}</td>
+                <td>{city}</td>
+                <td class="event-list-count">
+                  {counts.published + counts.staged || <span class="event-list-none">None</span>}
+                  {counts.staged > 0 && (
+                    <span class="chip" data-status="pending">
+                      {counts.staged} to publish
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+</Admin>

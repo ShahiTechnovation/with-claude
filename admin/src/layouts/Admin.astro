@@ -20,6 +20,7 @@ interface Props {
     | 'submissions'
     | 'publish'
     | 'audit'
+    | '/events'
     | '/moderation'
     | '/reports'
     | '/ambassadors'
@@ -67,6 +68,9 @@ const user = Astro.locals.user;
             </a>
             <a href="/publish" aria-current={active === 'publish' ? 'page' : undefined}>
               Publish
+            </a>
+            <a href="/events" aria-current={active === '/events' ? 'page' : undefined}>
+              Events
             </a>
             <a href="/ambassadors" aria-current={active === '/ambassadors' ? 'page' : undefined}>
               Ambassadors
