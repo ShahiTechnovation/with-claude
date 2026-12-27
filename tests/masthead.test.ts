@@ -59,6 +59,18 @@ describe('the masthead', () => {
     expect(masthead.match(/<AccountNav\b/g)).toHaveLength(1);
   });
 
+  /**
+   * The eight links, Search, theme and Sign in need 1215px of page. At 1200px with a 15px
+   * scrollbar they had 1185px, and Sign in stuck out of the bar.
+   */
+  it('switches to the menu before the full bar runs out of room, everywhere at one width', () => {
+    const widths = ['src/components/Masthead.astro', 'src/components/AccountNav.astro']
+      .flatMap((file) => [...source(file).matchAll(/\((max|min)-width: ([\d.]+)px\)/g)])
+      .map((m) => (m[1] === 'max' ? Number(m[2]) + 0.02 : Number(m[2])));
+    expect(widths.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(widths)).toEqual(new Set([1240]));
+  });
+
   /** account-boot opens Privy from any `[data-account-signin]`; without JS the link still goes to sign-in. */
   it('gives the phone sheet a plain Sign in link that account-boot picks up', () => {
     expect(masthead).toMatch(

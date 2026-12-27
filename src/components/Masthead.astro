@@ -104,7 +104,7 @@ const nav = [
       {/* The one account slot, at every width: PrivyRoot portals into it by id. */}
       <AccountNav />
 
-      {/* Under 1200px. A <details>, so it opens with JS off; Sign in is a plain link. */}
+      {/* Under 1240px. A <details>, so it opens with JS off; Sign in is a plain link. */}
       <details class="menu">
         <summary class="icon-btn">
           <span class="visually-hidden">Menu</span>
@@ -518,7 +518,7 @@ const nav = [
     display: none;
   }
 
-  @media (max-width: 1199.98px) {
+  @media (max-width: 1239.98px) {
     .masthead-inner {
       gap: 12px;
     }
@@ -620,7 +620,7 @@ const nav = [
           menu.open = false;
       });
     });
-    matchMedia('(min-width: 1200px)').addEventListener('change', (e) => {
+    matchMedia('(min-width: 1240px)').addEventListener('change', (e) => {
       if (e.matches) menu.open = false;
     });
     // Every close goes through menu.open, so this frees the page on all paths: no
@@ -634,7 +634,7 @@ const nav = [
     });
   }
 
-  // Under 1200px the bar's account slot is hidden while signed out, so the sheet's Sign in
+  // Under 1240px the bar's account slot is hidden while signed out, so the sheet's Sign in
   // stands in for PrivyRoot's live button. account-boot only catches it before Privy has
   // booted (and then prevents the default); after that, hand the tap to the live button
   // instead of following the no-JS href. While Privy is still loading there is no live

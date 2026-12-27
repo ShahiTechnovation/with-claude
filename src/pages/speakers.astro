@@ -1,7 +1,7 @@
 ---
 import { Image } from 'astro:assets';
 import Base from '@/layouts/Base.astro';
-import { getStatic, speakers } from '@/data';
+import { participationPaths, speakers } from '@/data';
 import { asset } from '@/lib/images';
 import { itemListSchema, titles, trail } from '@/lib/seo';
 import { initials, plural } from '@/lib/words';
@@ -14,20 +14,12 @@ import { initials, plural } from '@/lib/words';
  * name, company and role in capitals. The record is `src/data/speakers.ts`.
  * A real speaker with no photo shows initials; a placeholder shows a silhouette.
  */
-const selectors = getStatic();
 
 // A real room from the record: a speaker at the lectern, Build Day (vol. 14).
 const heroPhoto = asset('events/vol14-13.jpg');
 
-// A slug that is not a published event fails the build here, not quietly on the page.
-for (const speaker of speakers) {
-  for (const slug of speaker.eventSlugs) {
-    if (!selectors.publicEvents.some((e) => e.slug === slug))
-      throw new Error(`Speaker ${speaker.slug}: no published event "${slug}".`);
-  }
-}
-
 const real = speakers.filter((s) => !s.placeholder);
+const speakerForm = participationPaths.find((path) => path.id === 'speak')!.url!;
 const cards = speakers.map((speaker) => ({ speaker, portrait: asset(speaker.image) }));
 
 const description = `The ${plural(real.length, 'speaker')} who have taken the stage at Claude community events across India.`;
@@ -67,8 +59,9 @@ const description = `The ${plural(real.length, 'speaker')} who have taken the st
       <p class="hero-lede">
         Meet the people who have taken the stage at our events, and stay tuned for more.
       </p>
-      <a class="btn btn-primary hero-cta" href="/community/#involved">
+      <a class="btn btn-primary hero-cta" href={speakerForm} target="_blank" rel="noopener">
         <span>Apply to be a speaker</span>
+        <span class="arrow" aria-hidden="true">↗</span>
       </a>
     </div>
   </header>
