@@ -191,6 +191,21 @@ export function displayEvent(event: CommunityEvent, cityName: string | undefined
   };
 }
 
+/**
+ * The place's own name, out of the full Indian postal address the feed writes as a venue:
+ * "Peoples Auditorium, 7CXF+X56, …, Madhya Pradesh 462037, India". Any other text comes back as
+ * it is, and so does an address that opens with a number, a map code, a floor, a unit or a
+ * landmark instead of a name.
+ */
+export function venuePlace(name: string): string {
+  const match = /^([^,\d+]+),(?:.*,)?\s*[^,]+\s\d{6},\s*India$/.exec(name);
+  const place = match?.[1].trim();
+  return place && !NOT_A_PLACE_NAME.test(place) ? place : name;
+}
+
+const NOT_A_PLACE_NAME =
+  /\bfloor\b|^(shop|plot|flat|house no|unit|block|near|opp|opposite|behind)\b/i;
+
 const sameText = (a: string, b: string) => cityKey(a) === cityKey(b);
 
 /**

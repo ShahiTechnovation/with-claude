@@ -1,7 +1,7 @@
 import { istInstant } from '@/lib/datetime';
 import { cityState, cityStateRank } from '@/lib/city';
 import { lifecycleOf } from '@/lib/status';
-import { displayEvent } from '@/lib/event-display';
+import { displayEvent, venuePlace } from '@/lib/event-display';
 import {
   leaderboard,
   standingOf,
@@ -276,8 +276,10 @@ export class RecordSelectors {
     const { name, address, private: isPrivate } = event.venue;
     if (isPrivate) return undefined;
     const city = this.cityName(event.citySlug);
-    if (name === city) return undefined;
-    return address && address !== city && !name.includes(address) ? `${name}, ${address}` : name;
+    // A hand-added venue has its place and address apart; the feed writes both into the name.
+    const place = address ? name : venuePlace(name);
+    if (place === city) return undefined;
+    return address && address !== city && !name.includes(address) ? `${name}, ${address}` : place;
   }
 
   eventsHostedBy(ambassadorSlug: string): CommunityEvent[] {

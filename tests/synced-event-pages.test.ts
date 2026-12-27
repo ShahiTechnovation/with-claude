@@ -11,7 +11,13 @@ import { feedEventAbout } from '../src/data/feed-event-about';
 import { RecordSelectors } from '../src/data/selectors';
 import { tsRecordSet } from '../src/data/source-ts';
 import type { CommunityEvent, EventHostCredit, EventHostRoleName } from '../src/data/types';
-import { displayEvent, eventAbout, eventSummary, stripCityPrefix } from '../src/lib/event-display';
+import {
+  displayEvent,
+  eventAbout,
+  eventSummary,
+  stripCityPrefix,
+  venuePlace,
+} from '../src/lib/event-display';
 
 const LINK_LINE = 'Get up-to-date information at: https://luma.com/claude-ybzi';
 const BLOCK = `${LINK_LINE}\n\nAddress:\nCheck event page for more details.\n\nHosted by Aniket Sahu`;
@@ -164,5 +170,45 @@ describe('About text for synced events with no description', () => {
     expect(feedEventAbout['bhopal-claude-code-build-day']).not.toMatch(
       /Ayush|Harsh|Pratik|Shreyansh/,
     );
+  });
+});
+
+describe('a synced venue names the place, not the postal address', () => {
+  const full =
+    'Peoples Auditorium, 7CXF+X56, Peoples Campus, Bhanpur, Bhopal, Madhya Pradesh 462037, India';
+  const selectors = new RecordSelectors(tsRecordSet());
+  const label = (venue: CommunityEvent['venue']) => selectors.venueLabel(synced({ venue }));
+
+  it('on the page, while the record keeps the address for structured data', () => {
+    const event = synced({ venue: { name: full, private: false } });
+    expect(selectors.venueLabel(event)).toBe('Peoples Auditorium');
+    expect(displayEvent(event, 'Bhopal').venue.name).toBe(full);
+    expect(readFileSync('src/pages/events/[slug].astro', 'utf8')).toContain(
+      'name: event.venue.name,',
+    );
+  });
+
+  it.each([
+    'Starbucks, DB Mall',
+    'Peoples Auditorium',
+    'Poppin’ Deli, 265, E-2, Arera Colony, Bhopal',
+    '265, E-2, Arera Colony, Bhopal, Madhya Pradesh 462016, India',
+    '7CXF+X56, Bhanpur, Bhopal, Madhya Pradesh 462037, India',
+    'CXQF+XG Bhanpur, Bhopal, Madhya Pradesh 462037, India',
+    'Second Floor, MP Nagar, Bhopal, Madhya Pradesh 462011, India',
+    'Near DB Mall, Arera Hills, Bhopal, Madhya Pradesh 462011, India',
+    'Moscone Center, 747 Howard St, San Francisco, CA 94103, USA',
+  ])('leaves any other venue text alone: %s', (name) => {
+    expect(venuePlace(name)).toBe(name);
+  });
+
+  it('says nothing for a private venue, or an address that is only the city', () => {
+    expect(label({ name: full, private: true })).toBeUndefined();
+    expect(label({ name: 'Bhopal, Madhya Pradesh 462001, India' })).toBeUndefined();
+  });
+
+  it('every hand-added venue reads as it did', () => {
+    for (const event of selectors.publicEvents)
+      expect(venuePlace(event.venue.name), event.slug).toBe(event.venue.name);
   });
 });
