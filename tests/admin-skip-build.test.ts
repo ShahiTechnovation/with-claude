@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   copyFileSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -45,8 +46,11 @@ const NAMES = [
   /(?:@import\s+(?:url\(\s*)?|\burl\(\s*)['"]?([^'")\s;]+)/g,
 ];
 
-/** Imports by pattern, which can reach any file. */
-const BY_PATTERN = /import\.meta\.glob|\bimport\(\s*[^'"\s]/;
+/** Imports by pattern, such as the event photos the admin shows. */
+const PATTERNS = /import\.meta\.glob(?:<\w+>)?\(\s*['"]([^'"\n]+)['"]/g;
+
+/** An import that works its path out as it runs can reach any file. */
+const COMPUTED = /\bimport\(\s*[^'"\s]/;
 
 /** The file in this repository that `name` means inside `file`, or undefined for a package. */
 function fileNamed(name: string, file: string): string | undefined {
@@ -82,8 +86,16 @@ function filesTheAdminUses(): string[] {
   for (const file of used) {
     if (!/\.(astro|css|jsx?|mjs|tsx?)$/.test(file)) continue;
     const text = readFileSync(file, 'utf8');
-    if (BY_PATTERN.test(text)) {
-      throw new Error(`${file} imports by pattern, and this walk cannot tell what it reaches`);
+    const patterns = [...text.matchAll(PATTERNS)];
+    if (COMPUTED.test(text) || patterns.length !== text.split('import.meta.glob').length - 1) {
+      throw new Error(`${file} has an import this walk cannot follow`);
+    }
+    for (const [, pattern] of patterns) {
+      const targets = globSync(join(dirname(file), pattern));
+      if (targets.length === 0) {
+        throw new Error(`${file} imports ${pattern}, and there is no such file`);
+      }
+      for (const target of targets) used.add(target);
     }
     for (const [, name] of NAMES.flatMap((names) => [...text.matchAll(names)])) {
       const target = fileNamed(name.replace(/\?.*/, ''), file);

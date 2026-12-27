@@ -18,9 +18,10 @@ import { execFileSync } from 'node:child_process';
  * Paths no admin build reads, from the repository root. A folder ends with a slash.
  *
  * Everything else builds, a new top-level path included. Left out on purpose: `db/` (the admin's
- * type check covers all of it), `src/data/`, `src/lib/` and `src/server/` (the admin uses some of
- * each), and the root configs and lockfile. tests/admin-skip-build.test.ts follows the admin's
- * imports and fails when one leads into this list: take that path out then.
+ * type check covers all of it), `src/assets/` (the admin shows the event photos in it), `src/data/`,
+ * `src/lib/` and `src/server/` (the admin uses some of each), and the root configs and lockfile.
+ * tests/admin-skip-build.test.ts follows the admin's imports and fails when one leads into this
+ * list: take that path out then.
  */
 const IGNORED = [
   '.github/',
@@ -31,7 +32,6 @@ const IGNORED = [
   'scripts/',
   // The public site. The admin has its own pages, styles and public/.
   'public/',
-  'src/assets/',
   'src/components/',
   'src/layouts/',
   'src/pages/',
