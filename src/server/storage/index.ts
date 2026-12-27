@@ -8,6 +8,7 @@
  * The admin, the site build and the nightly job all go through this file, and nothing else reads
  * the store's settings. Relative imports only: the admin imports it, and there `@/` is its own.
  */
+import { r2Store } from './r2';
 
 /** Where to send one file, and how. */
 export interface UploadLink {
@@ -35,7 +36,14 @@ export interface PhotoStore {
   delete(keys: string[]): Promise<void>;
 }
 
-/** The store, or null when its settings are missing: uploads are then switched off. */
+/** The store, or null when one of its settings is missing: uploads are then switched off. */
 export function photoStore(): PhotoStore | null {
-  return null;
+  const {
+    R2_ENDPOINT: endpoint,
+    R2_MEDIA_BUCKET: bucket,
+    R2_MEDIA_ACCESS_KEY_ID: accessKeyId,
+    R2_MEDIA_SECRET_ACCESS_KEY: secretAccessKey,
+  } = process.env;
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
+  return r2Store({ endpoint, bucket, accessKeyId, secretAccessKey });
 }
