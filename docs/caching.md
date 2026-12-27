@@ -116,6 +116,13 @@ controls on the site and the admin's report page say "Hidden, but the website co
 update. Tell the owner." Nothing retries: the page stays up until a rebuild is started by hand or
 by the next change. A build that starts and then fails is not seen there; only Vercel shows it.
 
+### What stays of an event photograph
+
+A takedown removes an event photograph and its resized copies from every page. For a photograph
+that is a file in this repository, the original stays public: every build puts it at a `/_astro/`
+address that no page links to, and the repository itself is public. If the file has to go, delete it
+from `src/assets/events/` too, with its entry in `src/data/events.ts`. It stays in the git history.
+
 ### What a firewall rule hides, and what it does not
 
 For something that cannot wait for a build, the owner can deny a path in the Vercel Firewall. That
