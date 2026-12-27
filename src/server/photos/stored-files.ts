@@ -19,6 +19,8 @@ import { checkImage } from '../media/check-image';
 import { photoStore, type PhotoStore } from '../storage';
 
 const AT_ONCE = 8;
+/** A store that hangs must not hold up a build that takes a photo off the site. */
+const GIVE_UP_AFTER_MS = 2 * 60_000;
 
 export interface StoredFiles {
   /** Downloaded now, or already here from an earlier run on this machine. */
@@ -46,12 +48,16 @@ export async function fetchStoredPhotos(
   }
 
   const missing: string[] = [];
+  const giveUpAt = Date.now() + GIVE_UP_AFTER_MS;
   const fetchOne = async (path: string) => {
     const file = join(assets, path);
     if (existsSync(file)) return;
     try {
       if (!store) throw new Error('the storage settings are missing');
-      const bytes = await store.read(path.slice(STORED_PHOTOS.length));
+      if (Date.now() > giveUpAt) throw new Error('the store took too long');
+      const key = path.slice(STORED_PHOTOS.length);
+      // Once more before a page loses a photo to one dropped connection.
+      const bytes = await store.read(key).catch(() => store.read(key));
       if (!bytes) throw new Error('the store has no such file');
       // A file cut short in transit would stop the build where the pages resize it.
       if (!checkImage(bytes, Infinity).ok) throw new Error('it is not a complete, clean picture');

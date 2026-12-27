@@ -102,6 +102,35 @@ describe('the photos a build downloads', () => {
     expect(log).toHaveBeenCalledTimes(3);
   });
 
+  it('asks once more for a photo before leaving it out', async () => {
+    stored.files.set('events/e/a.jpg', await picture('jpeg'));
+    const read = vi.fn(stored.store.read).mockRejectedValueOnce(new Error('fetch failed'));
+    const found = await fetchStoredPhotos(
+      listing('events/e/a.jpg'),
+      { ...stored.store, read },
+      assets,
+    );
+    expect(found).toEqual({ ready: 1, missing: [] });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting for a store that hangs', async () => {
+    const keys = Array.from({ length: 30 }, (_, i) => `events/e/${i}.jpg`);
+    const clock = vi.spyOn(Date, 'now');
+    const read = vi.fn(async () => {
+      clock.mockReturnValue(performance.timeOrigin + performance.now() + 5 * 60_000);
+      throw new Error('timed out');
+    });
+    const { ready, missing } = await fetchStoredPhotos(
+      listing(...keys),
+      { ...stored.store, read },
+      assets,
+    );
+    clock.mockRestore();
+    expect({ ready, missing: missing.length }).toEqual({ ready: 0, missing: 30 });
+    expect(read.mock.calls.length).toBeLessThanOrEqual(16);
+  });
+
   it('builds without the photos when the store is down or was never set up', async () => {
     stored.state.down = true;
     for (const store of [stored.store, null]) {
