@@ -649,7 +649,12 @@ td .actions {
   width: auto;
 }
 
-.event-list td .chip {
+/* The space is the title's, so a chip that wraps lines up under it. */
+.event-list td:first-child a {
+  margin-right: var(--s-2);
+}
+
+.event-list-count .chip {
   margin-left: var(--s-2);
 }
 
@@ -700,6 +705,17 @@ td .actions {
 .photo-hint.is-error,
 .photo-hint .is-error {
   color: var(--stop);
+}
+
+.alt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.photo-body .alt-row:has(.btn:not([hidden])) {
+  margin-top: var(--s-2);
 }
 
 .photo-list {
@@ -841,6 +857,21 @@ td .actions {
   max-width: 100%;
 }
 
+/* The browser's own button, dressed as .btn. */
+.drop input::file-selector-button {
+  margin-right: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: var(--track-meta);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
 /* Stays in view, so Publish and what it last said are never a scroll away. */
 .publish-bar {
   position: sticky;
@@ -855,6 +886,13 @@ td .actions {
 
 .publish-bar p {
   margin: 0;
+}
+
+/* A phone held sideways has no room for a bar that stays. */
+@media (max-height: 30rem) {
+  .publish-bar {
+    position: static;
+  }
 }
 
 .publish-row {
@@ -900,6 +938,10 @@ td .actions {
 
 .remove-dialog::backdrop {
   background: rgb(22 20 14 / 0.45);
+}
+
+.remove-dialog h2 {
+  margin-bottom: var(--s-2);
 }
 
 .remove-dialog .actions {

@@ -50,6 +50,10 @@ export function published(website: Website | null | undefined, hasPage: boolean)
   return saidPublished(website.update);
 }
 
+/** Publish saved an edit and then had nothing to ask for: an update already covers it. */
+export const alreadyCarried = (hasPage: boolean): string =>
+  hasPage ? 'Saved. The website update already on its way will include it.' : `Saved. ${NO_PAGE}`;
+
 export function restored(website: Website | null | undefined, hasPage: boolean): string {
   if (!website) return 'Restored. It is not on the website until you publish.';
   if (!hasPage) return `Restored. ${NO_PAGE}`;
@@ -66,20 +70,16 @@ export function removeWarning(staged: boolean, hasPage: boolean): string {
   return `${what} You can restore it for 30 days.`;
 }
 
-export function removed(
-  website: Website | null | undefined,
-  wasStaged: boolean,
-  hasPage: boolean,
-): string {
-  if (wasStaged) return 'Removed. It was never on the website.';
+export function removed(website: Website | null | undefined, hasPage: boolean): string {
   if (!hasPage) return 'Removed. The website does not show this event.';
-  if (website && !website.started) return NOT_TOLD;
+  if (!website) return 'Removed. It was never on the website.';
+  if (!website.started) return NOT_TOLD;
   return 'Removed. It stays on the website until the next update, usually within a few minutes.';
 }
 
 /** A takedown nothing is carrying: the photo is still public. */
 export const NOT_TOLD =
-  'Removed here, but the website could not be told to update, so the photo is still public. Try again below, under Removed. If it keeps failing, tell the owner.';
+  'Removed here, but the website could not be told to update, so the photo is still public. Try again under Removed. If it keeps failing, tell the owner.';
 
 export interface PublishOffer {
   /** What the bar says is waiting. */

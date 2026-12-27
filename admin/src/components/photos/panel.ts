@@ -14,6 +14,7 @@ import { ApiProblem, photosApi } from './api';
 import {
   ALT_MAX,
   STATE_LABEL,
+  alreadyCarried,
   dayInIndia,
   photos as countOf,
   publishOffer,
@@ -74,7 +75,7 @@ export function mountPhotos(root: HTMLElement): void {
     if (problem.code !== 'photos_changed') return say(`${what} ${problem.message}`, 'error');
     await reload();
     say(
-      `${what} These photos were changed somewhere else, so the list below has been refreshed. Check it and try again.`,
+      `${what} These photos were changed somewhere else, so the list has been refreshed. Check it and try again.`,
       'error',
     );
   }
@@ -143,6 +144,7 @@ export function mountPhotos(root: HTMLElement): void {
     el('alt-note', card).id = `alt-note-${id}`;
     alt.addEventListener('input', () => {
       typed.set(id, alt.value);
+      newChange();
       altNotes.delete(id);
       renderCard(id);
       renderBar();
@@ -329,29 +331,37 @@ export function mountPhotos(root: HTMLElement): void {
       } else {
         const why = error instanceof ApiProblem ? error.message : 'Something went wrong.';
         altNotes.set(id, { text: `Not saved. ${why}`, failed: true });
+        el('announce').textContent = `Alt text for photo ${at(id) + 1} was not saved. ${why}`;
         renderCard(id);
       }
       return false;
     }
   }
 
+  /** What the bar last said is about what came before this change. */
+  function newChange(): void {
+    if (!publishing) say('');
+  }
+
   function move(id: string, to: number, control: 'up' | 'down' | 'position'): void {
     const ids = shown().map((photo) => photo.id);
     const from = ids.indexOf(id);
     if (to < 0 || to >= ids.length || to === from) return;
+    newChange();
     ids.splice(to, 0, ...ids.splice(from, 1));
     order = ids;
     render();
     const card = cards.get(id)!;
     el(control, card).focus({ preventScroll: true });
     card.scrollIntoView({ block: 'nearest' });
-    el('moved').textContent = `Moved to position ${to + 1} of ${ids.length}.`;
-    if (!orderQueued) orderSaved = saveOrder();
+    el('announce').textContent = `Moved to position ${to + 1} of ${ids.length}.`;
+    if (!orderQueued) orderSaves = Promise.all([orderSaves, saveOrder()]);
   }
 
-  /** The latest order save, so Publish can wait for it. False when it was not saved. */
-  let orderSaved: Promise<boolean> = Promise.resolve(true);
-  async function saveOrder(): Promise<boolean> {
+  /** Every order save so far, so Publish can wait for them and see whether one failed. */
+  let orderSaves: Promise<unknown> = Promise.resolve();
+  let orderFailures = 0;
+  async function saveOrder(): Promise<void> {
     orderQueued = true;
     let sent: string[] = [];
     try {
@@ -361,12 +371,11 @@ export function mountPhotos(root: HTMLElement): void {
       });
       if (order?.join() === sent.join()) order = null;
       apply(next);
-      return true;
     } catch (error) {
+      orderFailures += 1;
       order = null;
       render();
       await failed(error, 'The new order was not saved, so the photos are back as they were.');
-      return false;
     }
   }
 
@@ -398,15 +407,15 @@ export function mountPhotos(root: HTMLElement): void {
     try {
       const next = await api.remove(id);
       const hasPage = Boolean(next.event.page);
-      const told = wasStaged || !hasPage || next.website?.started !== false;
+      const told = !hasPage || next.website?.started !== false;
       typed.delete(id);
       apply(next);
-      say(removedMessage(next.website, wasStaged, hasPage), told ? 'ok' : 'error');
+      say(removedMessage(next.website, hasPage), told ? 'ok' : 'error');
       if (index >= 0) {
         const after = shown()[Math.min(index, shown().length - 1)];
         (after ? cards.get(after.id)! : el('heading')).focus();
-      }
-      if (told && !wasStaged) reloadWhenSettled();
+      } else if (told) el('restore', removedCards.get(id)!).focus();
+      if (next.website?.update === 'soon') reloadWhenSettled();
     } catch (error) {
       await failed(error, 'The photo was not removed.');
     }
@@ -419,7 +428,7 @@ export function mountPhotos(root: HTMLElement): void {
       apply(next);
       say(restored(next.website, Boolean(next.event.page)));
       cards.get(id)?.focus();
-      if (next.website?.started) reloadWhenSettled();
+      if (next.website?.update === 'soon') reloadWhenSettled();
     } catch (error) {
       await failed(error, 'The photo was not restored.');
     }
@@ -434,25 +443,31 @@ export function mountPhotos(root: HTMLElement): void {
     );
     if (publishing || blocked) return;
     const consented = consent.checked;
+    const failures = orderFailures;
     publishing = true;
     renderBar();
     say('Publishing, and telling the website. This can take 20 seconds.', 'info');
     try {
       // Sent before the order's answer is known, Publish would cover up that it was not saved.
-      if (!(await orderSaved)) return;
+      await orderSaves;
+      if (orderFailures > failures) return;
       const saves = await Promise.all([...typed.keys()].map(saveAlt));
       if (saves.includes(false)) {
         say(
-          'Nothing was published: some alt text could not be saved. It is marked below.',
+          'Nothing was published: some alt text could not be saved. It is marked in the list.',
           'error',
         );
+        return;
+      }
+      if (photoIds.length === 0 && !doc.unpublishedChanges) {
+        say(alreadyCarried(Boolean(doc.event.page)));
         return;
       }
       const next = await api.publish(photoIds, photoIds.length > 0 && consented);
       altNotes.clear();
       apply(next);
       say(published(next.website, Boolean(next.event.page)));
-      if (next.website?.started) reloadWhenSettled();
+      if (next.website?.update === 'soon') reloadWhenSettled();
     } catch (error) {
       await failed(error, 'Nothing was published.');
     } finally {
@@ -467,14 +482,11 @@ export function mountPhotos(root: HTMLElement): void {
   const uploading = mountUploads(root, {
     api,
     uploads: doc.uploads,
-    added: (next, count) => {
-      apply(next);
-      if (count > 0) {
-        say(
-          `${countOf(count)} added at the end, not published yet. Write the alt text, then publish.`,
-        );
-      }
-    },
+    added: apply,
+    finished: (count) =>
+      say(
+        `${countOf(count)} added at the end, not published yet. Write the alt text, then publish.`,
+      ),
   });
 
   addEventListener('beforeunload', (event) => {

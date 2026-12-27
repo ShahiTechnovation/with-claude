@@ -17,8 +17,7 @@ const id = Astro.params.id ?? '';
 const doc = UUID.test(id) ? await eventPhotos(id) : null;
 if (!doc) return new Response('Event not found.', { status: 404 });
 
-const publicOrigin = import.meta.env.PUBLIC_SITE_URL ?? 'https://www.withclaude.in';
-const page = doc.event.page && new URL(doc.event.page, publicOrigin).href;
+const { page } = doc.event;
 ---
 
 <Admin title={`Photos: ${doc.event.title}`} active="/events">
@@ -70,7 +69,7 @@ const page = doc.event.page && new URL(doc.event.page, publicOrigin).href;
       </p>
       <p class="photo-hint" data-el="empty" hidden>No photos on this event yet.</p>
       <ol class="photo-list" data-el="photos"></ol>
-      <p class="visually-hidden" role="status" data-el="moved"></p>
+      <p class="visually-hidden" role="status" data-el="announce"></p>
     </section>
 
     <section class="panel" data-el="removed-section" hidden>
@@ -128,7 +127,7 @@ const page = doc.event.page && new URL(doc.event.page, publicOrigin).href;
               >Alt text<span class="visually-hidden" data-el="alt-for"></span></label
             >
             <textarea data-el="alt" rows="2" maxlength={ALT_MAX}></textarea>
-            <p class="photo-hint">
+            <p class="photo-hint alt-row">
               <span data-el="alt-note"></span>
               <button class="btn btn-quiet" type="button" data-el="alt-retry" hidden
                 >Try again</button

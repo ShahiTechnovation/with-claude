@@ -13,8 +13,9 @@ import { resaveImage } from '../../../../src/lib/resave-image';
 interface Options {
   api: PhotosApi;
   uploads: EventPhotos['uploads'];
-  /** The newest document, and how many of this batch were added once the list has run out. */
-  added: (next: EventPhotos, finished: number) => void;
+  added: (next: EventPhotos) => void;
+  /** The list has run out, with this many photos added. */
+  finished: (count: number) => void;
 }
 
 const HOPELESS = ['unreadable', 'wrong_type', 'upload_invalid', 'file_rejected'];
@@ -29,7 +30,10 @@ interface Item {
 }
 
 /** Returns whether files are still on their way. */
-export function mountUploads(root: HTMLElement, { api, uploads, added }: Options): () => boolean {
+export function mountUploads(
+  root: HTMLElement,
+  { api, uploads, added, finished }: Options,
+): () => boolean {
   const el = <T extends HTMLElement>(name: string, within: ParentNode = root) =>
     within.querySelector<T>(`[data-el="${name}"]`)!;
 
@@ -41,7 +45,7 @@ export function mountUploads(root: HTMLElement, { api, uploads, added }: Options
   const drop = el('drop');
   const items: Item[] = [];
   let running = false;
-  let finished = 0;
+  let count = 0;
 
   function show(item: Item, text: string, progress: number | null): void {
     el('file-note', item.row).textContent = text;
@@ -91,14 +95,13 @@ export function mountUploads(root: HTMLElement, { api, uploads, added }: Options
   async function run(): Promise<void> {
     if (running) return;
     running = true;
-    let latest: EventPhotos | undefined;
     for (let item; (item = items.find((one) => one.state === 'queued'));) {
       item.state = 'working';
       try {
-        latest = await send(item);
-        finished += 1;
+        const next = await send(item);
+        count += 1;
         drop_(item);
-        added(latest, 0);
+        added(next);
       } catch (error) {
         item.state = 'failed';
         item.hopeless = error instanceof ApiProblem && HOPELESS.includes(error.code);
@@ -110,8 +113,8 @@ export function mountUploads(root: HTMLElement, { api, uploads, added }: Options
       }
     }
     running = false;
-    if (latest) added(latest, finished);
-    finished = 0;
+    if (count > 0) finished(count);
+    count = 0;
   }
 
   async function send(item: Item): Promise<EventPhotos> {

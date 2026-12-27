@@ -95,17 +95,15 @@ describe('when the website will show it', () => {
   it('never promises an update for an event the website does not show', () => {
     expect(published(site('soon'), false)).not.toContain('minutes');
     expect(published(site('soon'), false)).toContain('does not show this event');
-    expect(removed(site('soon'), false, false)).not.toContain('stays on the website');
+    expect(removed(site('soon'), false)).not.toContain('stays on the website');
     expect(removeWarning(false, false)).not.toContain('minutes');
   });
 
   it('says a removed photo is still public when the website was not told', () => {
-    expect(removed(site('later', false), false, true)).toBe(NOT_TOLD);
+    expect(removed(site('later', false), true)).toBe(NOT_TOLD);
     expect(NOT_TOLD).toContain('still public');
-    expect(removed(site('soon'), false, true)).toContain(
-      'stays on the website until the next update',
-    );
-    expect(removed(null, true, true)).toContain('never on the website');
+    expect(removed(site('soon'), true)).toContain('stays on the website until the next update');
+    expect(removed(null, true)).toContain('never on the website');
   });
 });
 
