@@ -22,7 +22,7 @@ as a discovery layer and **practice** as a secondary one.
 | ORM / migrations     | Drizzle + `drizzle-kit`                       |
 | Member identity      | Privy                                         |
 | Admin staff identity | Better Auth, in `admin/`                      |
-| Media                | Vercel Blob                                   |
+| Media                | Vercel Blob; Cloudflare R2 for event photos   |
 | Email                | Resend                                        |
 | Hosting              | Vercel, functions pinned to `sin1`            |
 | Scheduled work       | Vercel Cron                                   |
@@ -88,6 +88,10 @@ connection. The snapshot has two sections:
 With `DATA_SOURCE=ts` there is no database, so `directory` is empty: /projects/
 says no projects are published yet, and no project or builder page is written.
 `npm run dev` takes the snapshot first as well (`predev`).
+
+After the snapshot, the prebuild downloads the event photos that were uploaded
+in the admin (section 5). One it cannot download is left out and logged. That
+never stops the build, because a build is also how a photo is taken down.
 
 A read that fails stops the prebuild, so the build fails and the deployment
 that is live stays live. No public page has a "could not load" state.
@@ -240,6 +244,62 @@ JPEG, PNG and WebP. A member can also pick a GIF or an AVIF, which the browser
 saves as one of these (an animated GIF becomes a still picture).
 `image/svg+xml` is excluded because an SVG is a scriptable document served to
 browsers.
+
+### Event photos uploaded in the admin
+
+The first 141 event photos are files in this repository, which is public. New
+ones are uploaded in the admin and kept in a **private** Cloudflare R2 bucket.
+
+```
+browser  → resaveImage()              → a copy that holds only the picture
+browser  → POST …/uploads             → a row in `media`, and a link for that one file
+browser  → R2 (direct upload)         → the copy, without passing through us
+browser  → POST …/uploads/:id/confirm → stored file checked, photo on the event, staged
+editor   → POST …/publish             → consent recorded, rebuild asked for
+prebuild → R2                         → src/assets/stored/, then like any other photo
+```
+
+The routes are under `admin/src/pages/api/photos/events/[eventId]/`, and
+`src/server/storage/` is the only code that talks to the store.
+
+- **The file that was checked is the file that stays.** A link takes one file of
+  the announced type and size, works for 5 minutes, and is refused once the key
+  has a file. The check is `checkImage()` again, with a limit of 4 MB. A file
+  that fails it is deleted.
+- **Nobody can open the bucket.** The admin shows previews through links that
+  stop working after 5 minutes. A visitor gets the resized copies a build makes,
+  at `/_astro/` like every other picture.
+- **`src/assets/stored/` holds the published photos and nothing else.** The site
+  publishes every file under `src/assets`, whether a page shows it or not, so
+  the prebuild deletes from that folder what the record no longer lists. It is
+  not in git.
+- **Removed is not deleted at once.** The photo leaves the site with the next
+  build. Its file stays in the bucket for 30 days so that it can be restored.
+  After that the nightly backup job deletes it, along with the files of uploads
+  nobody finished within a week (`src/server/photos/purge.ts`).
+
+**What a bucket needs.** Production has one, and previews and laptops share
+another. Each has:
+
+- no public address;
+- an API token for that bucket alone, with Object Read & Write;
+- a CORS policy with the address of the admin that uses it. Without one the
+  browser refuses to send a file:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://admin.withclaude.in"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["content-type", "if-none-match"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+The four settings go on **both** Vercel projects: the admin uploads, and the
+site's build and nightly job download and delete. With them on the admin alone,
+a published photo would never reach the site.
 
 ---
 
@@ -667,7 +727,9 @@ Required in production:
 Optional: `PRIVY_VERIFICATION_KEY` (JWKS fallback otherwise),
 `PRIVY_APP_SECRET` (no code reads it today), `LUMA_*` (all default to the
 public feed), `BLOB_READ_WRITE_TOKEN` (member uploads answer 503 without it;
-connecting the Blob store sets only `BLOB_STORE_ID`, so it is set by hand).
+connecting the Blob store sets only `BLOB_STORE_ID`, so it is set by hand),
+`R2_ENDPOINT` and the three `R2_MEDIA_*` (adding event photos in the admin is
+switched off without all four).
 
 `GET /api/health` reports every one of these as a **boolean** — never a value,
 a prefix or a length. It also reports database reachability, latency, region,

@@ -123,6 +123,10 @@ that is a file in this repository, the original stays public: every build puts i
 address that no page links to, and the repository itself is public. If the file has to go, delete it
 from `src/assets/events/` too, with its entry in `src/data/events.ts`. It stays in the git history.
 
+One that was uploaded in the admin leaves nothing behind: the next build does not have its file.
+The file stays in private storage for 30 days, so that the photograph can be restored, and is then
+deleted.
+
 ### What a firewall rule hides, and what it does not
 
 For something that cannot wait for a build, the owner can deny a path in the Vercel Firewall. That
@@ -146,7 +150,8 @@ build can run is the owner's decision and is not settled here.
   update", not "until someone rolls back". Before rolling back, check the audit log for rows
   since that deployment was built: `project.moderation.hide`, `project.moderation.remove` and the
   same for `builder` (the site's moderators), `content.restricted`, `content.archived`,
-  `content.removed` and `content.deleted` (the admin), and `project.archived` (a member's own).
+  `content.removed`, `content.deleted` and `photo.removed` (the admin), and `project.archived` (a
+  member's own).
   Listed and unlisted switches write no audit row, so check `member_profiles.updated_at` too.
 - **After an Instant Rollback, new builds may not go live on their own.** Vercel is understood to
   stop promoting new production builds automatically once a rollback is in place, until the

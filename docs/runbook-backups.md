@@ -20,14 +20,19 @@ within 12 hours; staff sign in again after a restore. `verifications` holds magi
 10 minutes. Neither is worth restoring, and both would make a stolen backup more useful.
 
 **Not in a backup at all.** Files in Vercel Blob (member uploads, and the backups themselves),
-images committed to git, environment variables and secrets, Neon roles and grants (re-create the
-read-only role from `db/readonly-role.sql`), and anything written after the last nightly run. For
-the last few hours, Neon's own 6-hour restore is the better tool.
+event photos in Cloudflare R2 (a backup holds their details, not the pictures), images committed to
+git, environment variables and secrets, Neon roles and grants (re-create the read-only role from
+`db/readonly-role.sql`), and anything written after the last nightly run. For the last few hours,
+Neon's own 6-hour restore is the better tool.
 
 **What a backup holds.** Gzipped JSON: a manifest, then one line of rows per table, as Postgres
 printed them (`db/backup/format.ts`). The manifest records the migrations the database had applied
 (`drizzle.__drizzle_migrations`), its enums and sequences, and each table's columns, row count and
 checksum. It is the only place production's migration state is recorded.
+
+**What the job does afterwards.** Once the backup is stored it deletes the files of event photos
+removed more than 30 days ago, and of uploads nobody finished (`src/server/photos/purge.ts`). A 207
+can also mean that this failed or was left for the next night.
 
 ### Where the files are and what they cost
 
@@ -153,9 +158,11 @@ rotation:
 3. Restore it into a local empty database as above, and check that it ends with `Verified`.
 4. Spot-check it against the live site: for example, the number of published projects, and the
    newest event.
-5. `dropdb withclaude_restore` and delete the downloaded file. It is production data, with member
+5. Copy the files in the production photo bucket to the machine that holds the key. No backup has
+   them.
+6. `dropdb withclaude_restore` and delete the downloaded backup. It is production data, with member
    emails in it.
-6. Add a line below.
+7. Add a line below.
 
 | Date       | Backup                     | Tables / rows | Result   | By            |
 | ---------- | -------------------------- | ------------- | -------- | ------------- |

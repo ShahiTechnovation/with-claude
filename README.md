@@ -67,7 +67,7 @@ Three rules apply across the codebase:
 | Database           | Neon PostgreSQL with Drizzle ORM; migrations through `drizzle-kit`       |
 | Member sign-in     | Privy                                                                    |
 | Staff sign-in      | Better Auth magic links, in the admin app only                           |
-| Media              | Vercel Blob for member uploads; `astro:assets` and sharp for repo images |
+| Media              | Blob for member uploads, R2 for event photographs, sharp for resizing    |
 | Email              | Resend                                                                   |
 | Validation         | Zod                                                                      |
 | Hosting            | Vercel, functions in `sin1`, Vercel Cron and Vercel Analytics            |
@@ -176,6 +176,7 @@ public site:
 | `PRIVY_APP_SECRET`                                     | Optional. No code reads it today                                    |
 | `PRIVY_VERIFICATION_KEY`, `PUBLIC_PRIVY_LOGIN_METHODS` | Optional Privy settings                                             |
 | `BLOB_READ_WRITE_TOKEN`                                | Vercel Blob, for member uploads. Set by hand, not by the store link |
+| `R2_ENDPOINT`, `R2_MEDIA_*`                            | Cloudflare R2, for event photographs. The admin needs them too      |
 | `LUMA_CALENDAR_ID`, `LUMA_ICS_URL`                     | Optional overrides for the event feed                               |
 | `LUMA_API_KEY`                                         | Leave unset: it would run beside the feed and promote events twice  |
 | `LUMA_WEBHOOK_SECRET`                                  | Only for a calendar this account administers                        |
@@ -414,7 +415,9 @@ enforces it.
 **Media.** Member uploads go to Vercel Blob. `media.consent` records that the person shown allowed
 publication here, and `media.consent_basis` records how: `self_upload` or `registration_terms`. An
 event photograph is public only with both. A taken-down image (`status = 'deleted'` or a set
-`deleted_at`) is excluded from every public read.
+`deleted_at`) is excluded from every public read. Event photographs added in the admin are kept in a
+private Cloudflare R2 bucket, and each build downloads the published ones (`docs/architecture.md`,
+section 5).
 
 **Isolation.** The admin is a separate application with its own build. It shares `db/` with the
 public site and nothing else: no cookie, no bundle. `tests/admin-isolation.test.ts` checks the
@@ -466,6 +469,8 @@ production only through a reviewed import or backfill, and only maintainers run 
 production.
 
 ### Backfilling event photographs
+
+New photographs are added in the admin, with no commit. This is for the ones in the repository.
 
 Committing a photograph to `src/assets/events/` and listing it on its event in `src/data/events.ts`
 puts it in the repository, not in the database. `backfill:photos` adds those photographs without
