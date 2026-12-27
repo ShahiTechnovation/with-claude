@@ -86,6 +86,11 @@ export interface RemovedPhoto {
   reason: string | null;
   /** Restore works until then. Null when a moderator took it down from a report. */
   restoreUntil: string | null;
+  /**
+   * The site still shows this photo, and has not been asked to rebuild since it was removed.
+   * Removing it again asks. False once a rebuild was asked for, while that one is still building.
+   */
+  stillPublic: boolean;
 }
 
 export interface Website {
