@@ -145,7 +145,7 @@ export function publishOffer(
     summary: !doc.event.page
       ? NO_PAGE
       : waiting
-        ? 'Published. The website shows it after its next update.'
+        ? 'The website shows this page after its next update.'
         : doc.photos.length > 0
           ? 'The website is up to date with this page.'
           : 'This event has no photos yet.',

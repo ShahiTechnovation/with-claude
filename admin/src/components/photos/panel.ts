@@ -48,7 +48,7 @@ export function mountPhotos(root: HTMLElement): void {
   let orderQueued = false;
   /** Alt text the server has not confirmed yet, by photo. */
   const typed = new Map<string, string>();
-  const altNotes = new Map<string, { text: string; failed: boolean }>();
+  const altNotes = new Map<string, { text: string; failed: boolean; retrying?: boolean }>();
   const cards = new Map<string, HTMLElement>();
   const removedCards = new Map<string, HTMLElement>();
   let publishing = false;
@@ -196,7 +196,7 @@ export function mountPhotos(root: HTMLElement): void {
     noteEl.textContent = note?.text ?? `${alt.value.length} of ${ALT_MAX} characters`;
     noteEl.classList.toggle('is-error', note?.failed ?? false);
     alt.setAttribute('aria-invalid', String(note?.failed ?? false));
-    el('alt-retry', card).hidden = !(note?.failed && tidy(alt.value));
+    el('alt-retry', card).hidden = !((note?.failed || note?.retrying) && tidy(alt.value));
 
     // aria-disabled, not disabled: a photo that reaches an end keeps the focus on its button.
     el('up', card).setAttribute('aria-disabled', String(i === 0));
@@ -322,7 +322,8 @@ export function mountPhotos(root: HTMLElement): void {
       renderBar();
       return true;
     }
-    altNotes.set(id, { text: 'Saving…', failed: false });
+    // Try again stays while it works, or the focus on it would be lost.
+    altNotes.set(id, { text: 'Saving…', failed: false, retrying: altNotes.get(id)?.failed });
     renderCard(id);
     let sent = text;
     try {
@@ -423,7 +424,10 @@ export function mountPhotos(root: HTMLElement): void {
       if (index >= 0) {
         const after = shown()[Math.min(index, shown().length - 1)];
         (after ? cards.get(after.id)! : el('heading')).focus();
-      } else if (told) el('restore', removedCards.get(id)!).focus();
+      } else if (told) {
+        const restoreButton = el('restore', removedCards.get(id)!);
+        (restoreButton.hidden ? el('heading') : restoreButton).focus();
+      }
       if (next.website?.update === 'soon') reloadWhenSettled();
     } catch (error) {
       await failed(error, 'The photo was not removed.');
