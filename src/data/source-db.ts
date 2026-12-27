@@ -119,6 +119,13 @@ export type ReadDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 export const PUBLIC_CONTENT_STATUS = 'published' as const;
 
 /**
+ * Where a photo uploaded in the admin is under `src/assets`: this, then its key in the store. The
+ * prebuild downloads it there (`src/server/photos/stored-files.ts`), so the pages find it the way
+ * they find a committed one.
+ */
+export const STORED_PHOTOS = 'stored/';
+
+/**
  * The one status withheld from the pending-builder exception.
  *
  * Named rather than inlined because it is a governance rule, not a filter: it
@@ -643,9 +650,11 @@ export async function loadRecordSet(db: ReadDatabase): Promise<RecordSet> {
     const photos = (photosByEvent.get(row.id) ?? [])
       .map((photo) => {
         const asset = mediaById.get(photo.mediaId);
+        const src =
+          asset?.path ?? (asset?.storageKey ? `${STORED_PHOTOS}${asset.storageKey}` : undefined);
         // Consent counts only with its basis: `true` alone does not say what was agreed to.
-        return asset?.path && asset.consent && asset.consentBasis
-          ? ({ src: asset.path, alt: asset.alt } satisfies EventPhoto)
+        return src && asset?.consent && asset.consentBasis
+          ? ({ src, alt: asset.alt } satisfies EventPhoto)
           : undefined;
       })
       .filter((photo): photo is EventPhoto => Boolean(photo));

@@ -9,6 +9,9 @@ scripts/.og.html
 
 .vercel
 
+# Event photos uploaded in the admin, downloaded by the prebuild
+src/assets/stored/
+
 # admin (separate Astro app, same repo)
 admin/node_modules/
 admin/dist/
