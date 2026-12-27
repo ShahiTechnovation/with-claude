@@ -40,6 +40,7 @@ import { POST as startUpload } from '../admin/src/pages/api/photos/events/[event
 import { POST as confirmUpload } from '../admin/src/pages/api/photos/events/[eventId]/uploads/[photoId]/confirm';
 import { eventPhotos, photoEvents } from '../admin/src/server/photos';
 import { moderationWrite } from '../admin/src/server/moderation';
+import { RECENT_CALL_MS } from '../src/server/rebuild';
 
 const ORIGIN = 'http://localhost:4322';
 const EDITOR = { email: 'editor@example.com', role: 'editor' as const };
@@ -285,10 +286,15 @@ describe('the photo routes', () => {
     it.each<[string, number, number | null, [string, boolean]]>([
       ['no rebuild since the change', 5 * MINUTE, 10 * MINUTE, ['waiting', true]],
       ['a rebuild two minutes ago', 5 * MINUTE, 2 * MINUTE, ['waiting', false]],
-      ['a rebuild four minutes ago', 5 * MINUTE, 4 * MINUTE, ['live', false]],
       ['a rebuild two minutes ago, and an old change', 2 * DAY, 2 * MINUTE, ['live', false]],
-      // The limiter skips a second call within 30 seconds: that build carries this change too.
-      ['a change 20 seconds after the call', 10 * MINUTE, 10 * MINUTE + 20_000, ['live', false]],
+      ['a rebuild four minutes ago', 5 * MINUTE, 4 * MINUTE, ['live', false]],
+      // The limiter skips a second call this soon: that build carries this change too.
+      [
+        'a change just after the call',
+        10 * MINUTE,
+        10 * MINUTE + RECENT_CALL_MS / 2,
+        ['live', false],
+      ],
       ['a refused call, and a recent change', 60 * MINUTE, null, ['waiting', true]],
       ['a refused call, and an old change', 2 * DAY, null, ['live', false]],
     ])('%s', async (_, changed, asked, expected) => {
