@@ -5,9 +5,13 @@
  *   browser → Vercel Blob (upload, directly)   → the file never touches us
  *   Blob    → THIS ROUTE (`onUploadCompleted`) → the media row, when Blob can
  *                                                reach us (never on localhost)
- *   browser → `/api/media/confirm`             → the media row, verified with
- *                                                `head()`, whenever the
+ *   browser → `/api/media/confirm`             → the media row, whenever the
  *                                                callback did not arrive
+ *
+ * Both of the last two go through `acceptUpload()`: the stored file is read and
+ * checked before there is a row, and deleted when it fails. The browser re-saves a
+ * photo before it uploads it (`src/lib/resave-image.ts`), so a file that fails
+ * came from somewhere else.
  *
  * ── WHERE AUTHORISATION HAPPENS ──────────────────────────────────────────
  *
@@ -37,13 +41,12 @@ import { requireMember, statusFor } from '@/server/auth/member';
 import { json } from '@/server/http/guard';
 import { assertSameOrigin, fetchSiteAllows } from '@/server/http/origin';
 import { memberCan } from '@/server/projects/lifecycle';
+import { acceptUpload } from '@/server/media/accept-upload';
 import {
   ALLOWED_COVER_TYPES,
   MAX_COVER_BYTES,
   avatarPathPrefix,
   coverPathPrefix,
-  recordAvatarUpload,
-  recordCoverUpload,
 } from '@/server/media/covers';
 
 export const prerender = false;
@@ -155,23 +158,21 @@ export const POST: APIRoute = async ({ request }) => {
       onUploadCompleted: async ({ blob, tokenPayload }) => {
         const payload = tokenPayload ? JSON.parse(tokenPayload) : {};
         if (!payload.memberId) throw new Error('Upload completed without an authorised payload.');
-        const facts = {
+        const result = await acceptUpload(db, {
+          memberId: payload.memberId,
+          projectId: payload.purpose === 'avatar' ? null : payload.projectId,
+          alt: payload.alt,
           url: blob.url,
-          pathname: blob.pathname,
-          contentType: blob.contentType,
-          size: (blob as { size?: number }).size ?? 0,
-        };
-        const result =
-          payload.purpose === 'avatar'
-            ? await recordAvatarUpload(db, { memberId: payload.memberId, alt: payload.alt, facts })
-            : await recordCoverUpload(db, {
-                memberId: payload.memberId,
-                projectId: payload.projectId,
-                alt: payload.alt,
-                facts,
-              });
+        });
+        // Not checked yet. Answering with an error has Blob send the callback again.
+        if (!result.ok && result.status === 503) throw new Error(result.error);
         console.log(
-          `[media.upload] ${JSON.stringify({ purpose: payload.purpose ?? 'cover', ok: result.ok, type: blob.contentType })}`,
+          `[media.upload] ${JSON.stringify({
+            purpose: payload.purpose ?? 'cover',
+            ok: result.ok,
+            type: blob.contentType,
+            ...(result.ok ? {} : { refused: result.error }),
+          })}`,
         );
       },
     });

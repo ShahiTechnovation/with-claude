@@ -45,15 +45,16 @@ rebuild is requested, and the change shows when that build is promoted.
 (`VERCEL_DEPLOY_HOOK_URL`). It limits how often the hook is called, because every build reads the
 whole record from the database:
 
-| Request | When                                                                                                                                                                                                                    | Rule                                                                                                                                                                                                                                                                                                 |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| urgent  | a staff takedown: hide or remove on the site, restrict / archive / delete in the admin, a published record leaving `published`, disabling an ambassador                                                                 | always calls the hook                                                                                                                                                                                                                                                                                |
-| nightly | the 22:30 UTC cron                                                                                                                                                                                                      | always calls the hook                                                                                                                                                                                                                                                                                |
-| normal  | everything else that changes a public record: an admin publish or restore, ambassador and host edits, an approved claim, a member's publish / edit / visibility / archive, a Baserow or Luma sync that changed a record | skipped inside 30 seconds of any call, inside 10 minutes of an urgent call, after 20 normal calls in the IST day, and after 5 that one member's own changes started that day; and, inside a cron or webhook run, when the claim and the hook's 20 seconds no longer fit in the run's 35 (`deadline`) |
+| Request | When                                                                                                                                                                                                                                                             | Rule                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| urgent  | a staff takedown: hide or remove on the site, restrict / archive / delete in the admin, a published record leaving `published`, disabling an ambassador, removing an event's photo                                                                               | always calls the hook                                                                                                                                                                                                                                                                                |
+| nightly | the 22:30 UTC cron                                                                                                                                                                                                                                               | always calls the hook                                                                                                                                                                                                                                                                                |
+| normal  | everything else that changes a public record: an admin publish or restore, an event's photos published or restored, ambassador and host edits, an approved claim, a member's publish / edit / visibility / archive, a Baserow or Luma sync that changed a record | skipped inside 30 seconds of any call, inside 10 minutes of an urgent call, after 20 normal calls in the IST day, and after 5 that one member's own changes started that day; and, inside a cron or webhook run, when the claim and the hook's 20 seconds no longer fit in the run's 35 (`deadline`) |
 
 Drafts, reports, submissions, claim requests and sign-in request nothing. Neither does a save that
 changes nothing: the project editor sends every field each time, and an unchanged save writes
-nothing.
+nothing. The alt text and order of an event's photos are saved at once and wait for Publish, so an
+editing session costs one rebuild.
 
 A skipped request is not queued. It rides the next rebuild of any kind, at the latest the nightly
 one. Vercel's documented behaviour is to cancel the build in flight when the hook fires again for
@@ -114,6 +115,13 @@ be reached, or there is no hook, the record is still hidden in the database, and
 controls on the site and the admin's report page say "Hidden, but the website could not be told to
 update. Tell the owner." Nothing retries: the page stays up until a rebuild is started by hand or
 by the next change. A build that starts and then fails is not seen there; only Vercel shows it.
+
+### What stays of an event photograph
+
+A takedown removes an event photograph and its resized copies from every page. For a photograph
+that is a file in this repository, the original stays public: every build puts it at a `/_astro/`
+address that no page links to, and the repository itself is public. If the file has to go, delete it
+from `src/assets/events/` too, with its entry in `src/data/events.ts`. It stays in the git history.
 
 ### What a firewall rule hides, and what it does not
 

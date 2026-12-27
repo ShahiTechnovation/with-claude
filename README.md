@@ -134,7 +134,8 @@ npm run db:import    # seed from src/data; idempotent
 
 `db:import` is for local and staging databases. It rewrites events, projects and builders from the
 TypeScript record, so running it against production would undo edits made through the admin,
-Baserow or member accounts.
+Baserow or member accounts. An event's photographs are the exception: it adds them to an event that
+has none, and otherwise leaves them alone.
 
 **The Neon `staging` branch.** Preview deployments, `vercel dev` and `vercel env pull` use `staging`,
 a branch of production, not production itself. It is reset from production after each production
@@ -179,6 +180,7 @@ public site:
 | `LUMA_API_KEY`                                         | Leave unset: it would run beside the feed and promote events twice  |
 | `LUMA_WEBHOOK_SECRET`                                  | Only for a calendar this account administers                        |
 | `CRON_SECRET`, `VERCEL_DEPLOY_HOOK_URL`                | Scheduled jobs, and rebuilds when content changes                   |
+| `NIGHTLY_ALERT_EMAIL`                                  | The one address emailed when a nightly job fails                    |
 | `BASEROW_*`                                            | Content operations. See `docs/baserow/setup.md`                     |
 
 Never prefix a secret with `PUBLIC_`. Astro inlines `PUBLIC_*` variables into the browser bundle.
@@ -306,6 +308,14 @@ The repository deploys to two Vercel projects:
 The admin project needs **Include files outside the root directory** turned on, because it imports
 `../db`. Its build command is `npm run build`, run inside `admin`.
 
+A push that changes nothing the admin uses does not build it. `ignoreCommand` in `admin/vercel.json`
+runs `admin/skip-build.mjs`, which lists the paths that never reach the admin; a change anywhere else
+builds. A skipped build still counts toward Vercel's 100 deployments a day.
+
+To build it anyway, redeploy the newest commit with "Use project's Ignore Build Step" unticked. One
+case needs that: a merge changed the admin but failed `check` on `main`, and the fix touched only
+skipped paths.
+
 The public site is static first. Pages are files on the CDN unless a route sets
 `export const prerender = false`. Every page a visitor or a crawler reads is a file; the on-demand
 routes are the API, the member area and the moderator's view inside it. The list is enumerated in
@@ -325,6 +335,7 @@ Defined in `vercel.json`. Times are UTC, with IST in brackets.
 | `/api/cron/events-sync`       | 21:45 (03:15) | Sync events from the Luma feed                        |
 | `/api/cron/rebuild`           | 22:30 (04:00) | Trigger a production build through a deploy hook      |
 | `/api/cron/db-backup`         | 22:45 (04:15) | Encrypted database backup (`docs/runbook-backups.md`) |
+| `/api/cron/nightly-check`     | 01:00 (06:30) | Email someone if the night's jobs went wrong          |
 
 The nightly rebuild exists because event lifecycle is computed from the clock, so prerendered pages
 go stale without a commit; it is also the build that carries any change the rebuild limiter held
@@ -334,6 +345,15 @@ back during the day. Create a deploy hook under Project Settings → Git → Dep
 the hour. In practice each fires a fixed delay after its schedule, the same every night: the events
 sync at about 21:47 UTC and the nightly rebuild at about 23:13 UTC. A sync that changes a public
 record still asks for its own rebuild instead of relying on the order.
+
+**When a night goes wrong**, `NIGHTLY_ALERT_EMAIL` gets one email in the morning that says which of
+the backup, the event sync and the rebuild failed or did not run, and what to do. A good night sends
+nothing. Two clocks run the check, so it still works on the day Vercel's crons stop: the Vercel cron
+above, and the GitHub workflow `nightly-check.yml` about two hours later. If the site cannot be
+reached, or cannot send its email, the workflow fails and GitHub emails whoever set its schedule.
+
+To see that an email arrives: GitHub → Actions → Nightly check → Run workflow, with "Only send a test
+email" ticked.
 
 ### Database changes
 
@@ -411,8 +431,9 @@ editors in the admin. `docs/content-authority.md` has the full table, and the pr
 enforces it.
 
 **Media.** Member uploads go to Vercel Blob. `media.consent` records that the person shown allowed
-publication here, and `media.consent_basis` records how: `self_upload` or `registration_terms`. A
-taken-down image (`status = 'deleted'` or a set `deleted_at`) is excluded from every public read.
+publication here, and `media.consent_basis` records how: `self_upload` or `registration_terms`. An
+event photograph is public only with both. A taken-down image (`status = 'deleted'` or a set
+`deleted_at`) is excluded from every public read.
 
 **Isolation.** The admin is a separate application with its own build. It shares `db/` with the
 public site and nothing else: no cookie, no bundle. `tests/admin-isolation.test.ts` checks the
@@ -481,6 +502,8 @@ npm run backfill:photos -- rollback --receipt imports/<file>.json --yes
 - `apply` refuses when the dry run flags a position clash or a path the asset registry wouldn't
   resolve.
 - New rows record `consent = true` with `consent_basis = 'registration_terms'`.
+- It adds nothing to an event whose photographs were changed in the admin, and lists what it
+  skipped.
 - Undo with `rollback --receipt`. It reports what it kept and why, and it never deletes a media row
   that something else has adopted since, such as a cover, logo or avatar.
 

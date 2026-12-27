@@ -408,6 +408,9 @@ export const organizations = pgTable('organizations', {
  * `alt` is NOT NULL. An image nobody can describe is an image nobody who
  * needs a description can see, and making the column nullable is how that
  * becomes normal.
+ *
+ * Migration 0023 adds four columns that are not declared here until it has been
+ * applied in production: `src/server/photos/columns.ts` says why.
  */
 export const media = pgTable('media', {
   id: uuid('id').primaryKey().defaultRandom(),

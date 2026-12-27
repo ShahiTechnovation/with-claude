@@ -205,6 +205,15 @@ export function directory(): PublicDirectory {
   return (cachedDirectory = found);
 }
 
+/**
+ * When this build read the database, seconds after the build began. Null with
+ * `DATA_SOURCE=ts`. The nightly check (`src/server/nightly.ts`) reads it to see
+ * how old the site is.
+ */
+export function snapshotTakenAt(): Date | null {
+  return dataSourceName() === 'db' ? new Date(readSnapshot().generatedAt) : null;
+}
+
 /** Which source the current dataset came from. For build logs and tests. */
 export function activeSource(): DataSourceName {
   return dataSourceName();

@@ -111,8 +111,11 @@ describe('both editors', () => {
 });
 
 describe('the image types the editors offer', () => {
-  it('are the types and size the server accepts', () => {
-    expect(IMAGE_TYPES).toEqual([...ALLOWED_COVER_TYPES]);
+  // The browser saves a pick as a JPEG or a PNG before the upload (tests/resave-image.test.ts),
+  // so the picker may offer more than the server stores, and must offer all of that.
+  it('include every type the server stores, under the same size cap', () => {
+    expect([...ALLOWED_COVER_TYPES]).toEqual(['image/jpeg', 'image/png', 'image/webp']);
+    expect(IMAGE_TYPES).toEqual([...ALLOWED_COVER_TYPES, 'image/gif', 'image/avif']);
     expect(MAX_IMAGE_BYTES).toBe(MAX_COVER_BYTES);
   });
 

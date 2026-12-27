@@ -305,7 +305,7 @@ describe('export and restore, on PGlite', () => {
     expect(backup.manifest.migrations.map((m) => m.createdAt)).toEqual(
       readJournal(MIGRATIONS_FOLDER).map((m) => m.when),
     );
-    expect(Object.keys(backup.manifest.enums).length).toBe(39);
+    expect(Object.keys(backup.manifest.enums).length).toBe(40);
     expect(backup.manifest).toMatchObject({
       createdAt: '2026-12-12T22:45:00.000Z',
       commit: 'abc1234',
