@@ -31,8 +31,11 @@ export function trail(...crumbs: Crumb[]): Crumb[] {
   return [{ name: 'Home', href: '/' }, ...crumbs.map((c) => ({ ...c, href: slashed(c.href) }))];
 }
 
-/** Every route ends in `/` (`trailingSlash`), so a link without one costs a 308 on Vercel. */
-const slashed = (href: string) => href.replace(/\/?$/, '/');
+/**
+ * Every route ends in `/` (`trailingSlash`), so a link without one costs a 308 on Vercel.
+ * The slash goes before a `#fragment`, never after it.
+ */
+const slashed = (href: string) => href.replace(/\/?(#.*)?$/, '/$1');
 
 /** `BreadcrumbList`, absolute-URL'd against the canonical domain. */
 export function breadcrumbSchema(crumbs: Crumb[]): Record<string, unknown> {

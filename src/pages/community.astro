@@ -4,13 +4,22 @@ import Section from '@/components/Section.astro';
 import PageIntro from '@/components/PageIntro.astro';
 import Participation from '@/components/Participation.astro';
 import { Image } from 'astro:assets';
-import { ambassadorBySlug, bhopalTrend, faq, partners, publicAmbassadors, site } from '@/data';
+import {
+  ambassadorBySlug,
+  bhopalTrend,
+  faq,
+  partners,
+  publicAmbassadors,
+  publicEvents,
+  site,
+} from '@/data';
 import { ambassadorNames } from '@/data/ambassador-names';
 import { asset } from '@/lib/images';
 import { trail } from '@/lib/seo';
 
 /** What one volunteer-run chapter did: the story, told on its own blog (`src/data/press.ts`). */
 const trendPhoto = asset(bhopalTrend.image);
+const trendEventIsPublic = publicEvents.some((event) => event.slug === bhopalTrend.eventSlug);
 
 const faqSchema = [
   {
@@ -195,9 +204,13 @@ const indiaAmbassadors = [
             <span>Read the story</span>
             <span class="arrow" aria-hidden="true">↗</span>
           </a>
-          <a class="trend-event" href={`/events/${bhopalTrend.eventSlug}/`}
-            >The Build Day it led to</a
-          >
+          {
+            trendEventIsPublic && (
+              <a class="trend-event" href={`/events/${bhopalTrend.eventSlug}/`}>
+                The Build Day it led to
+              </a>
+            )
+          }
         </div>
       </div>
     </article>

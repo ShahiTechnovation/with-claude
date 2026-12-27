@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { participationPaths } from '../src/data';
+import { participationPaths, site } from '../src/data';
 import { RecordSelectors } from '../src/data/selectors';
 import { tsRecordSet } from '../src/data/source-ts';
 import { buildSearchIndex } from '../src/lib/search';
@@ -78,6 +78,18 @@ describe('internal page links end in a slash', () => {
       itemListElement: { url: string }[];
     };
     expect(list.itemListElement[0]!.url).toMatch(/\/guides\/x\/$/);
+    // A fragment stays last: `/speakers/#name`, not `/speakers/#name/`.
+    const fragments = itemListSchema(
+      [
+        { name: 'X', href: '/speakers/#x' },
+        { name: 'Y', href: '/speakers#y' },
+      ],
+      'Speakers',
+    ) as typeof list;
+    expect(fragments.itemListElement.map((item) => new URL(item.url).href)).toEqual([
+      `${site.url}/speakers/#x`,
+      `${site.url}/speakers/#y`,
+    ]);
     expect(JSON.stringify(websiteSchema())).toContain('/discover/?q={search_term_string}');
   });
 

@@ -39,13 +39,19 @@ export function isForthcoming(event: CommunityEvent, now: Date = new Date()): bo
   return lifecycle !== 'past' && lifecycle !== 'cancelled';
 }
 
+/**
+ * True while the event is ahead or running and nobody has closed its door.
+ *
+ * Reads `statusOverride` itself: once an event is running its lifecycle is
+ * `live`, even when it is sold out or registration is closed.
+ */
+export function isTakingRegistrations(event: CommunityEvent, now: Date = new Date()): boolean {
+  return !event.statusOverride && isForthcoming(event, now);
+}
+
 /** True when we should still be sending people to the registration link. */
 export function isRegistrationOpen(event: CommunityEvent, now: Date = new Date()): boolean {
-  const lifecycle = lifecycleOf(event, now);
-  return (
-    Boolean(event.registrationUrl) &&
-    (lifecycle === 'upcoming' || lifecycle === 'today' || lifecycle === 'live')
-  );
+  return Boolean(event.registrationUrl) && isTakingRegistrations(event, now);
 }
 
 const LABELS: Record<EventLifecycle, string> = {

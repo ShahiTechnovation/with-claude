@@ -94,6 +94,16 @@ describe('isRegistrationOpen', () => {
     expect(isRegistrationOpen(soldOut, ist('2026-09-01T10:00:00'))).toBe(false);
   });
 
+  it('stays closed while a sold-out or closed event is running', () => {
+    for (const statusOverride of ['sold-out', 'registration-closed'] as const) {
+      const closed = { ...base, statusOverride };
+      // The clock still says "live"; the door is a separate fact.
+      expect(lifecycleOf(closed, ist('2026-09-12T18:00:00')), statusOverride).toBe('live');
+      for (const now of ['2026-09-12T17:59:00', '2026-09-12T18:00:00', '2026-09-12T20:29:00'])
+        expect(isRegistrationOpen(closed, ist(now)), `${statusOverride} ${now}`).toBe(false);
+    }
+  });
+
   it('is never open without a link to send people to', () => {
     const noLink = { ...base, registrationUrl: undefined };
     expect(isRegistrationOpen(noLink, ist('2026-09-01T10:00:00'))).toBe(false);

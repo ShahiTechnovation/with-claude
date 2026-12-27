@@ -232,11 +232,11 @@ const loginMethods = (import.meta.env.PUBLIC_PRIVY_LOGIN_METHODS as string | und
   }
 
   /*
-   * Under 1200px the bar holds the account only once someone is signed in, and then as
+   * Under 1240px the bar holds the account only once someone is signed in, and then as
    * the 40px badge alone. Signed out (and when Privy could not start) the menu sheet
    * carries Sign in instead.
    */
-  @media (max-width: 1199.98px) {
+  @media (max-width: 1239.98px) {
     #account-slot-root:not(
       :has(
         .account-slot:not(
@@ -251,10 +251,10 @@ const loginMethods = (import.meta.env.PUBLIC_PRIVY_LOGIN_METHODS as string | und
   }
 
   /*
-   * Under 1200px a signed-in member gets the 40px badge alone, so the bar never
+   * Under 1240px a signed-in member gets the 40px badge alone, so the bar never
    * outgrows the screen beside the nav links.
    */
-  @media (max-width: 1199.98px) {
+  @media (max-width: 1239.98px) {
     .account-link {
       padding: 0;
       border: 0;
