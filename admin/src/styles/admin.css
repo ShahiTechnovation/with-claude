@@ -742,6 +742,10 @@ td .actions {
   object-fit: contain;
 }
 
+.photo-thumb img:not([src]) {
+  visibility: hidden;
+}
+
 .photo-body {
   display: grid;
   gap: var(--s-3);

@@ -17,10 +17,14 @@ interface Options {
   added: (next: EventPhotos, finished: number) => void;
 }
 
+const HOPELESS = ['unreadable', 'wrong_type', 'upload_invalid', 'file_rejected'];
+
 interface Item {
   file: File;
   row: HTMLElement;
   state: 'queued' | 'working' | 'failed';
+  /** The file itself is the problem, so sending it again would fail the same way. */
+  hopeless?: boolean;
   resaved?: Awaited<ReturnType<typeof resaveImage>>;
 }
 
@@ -46,7 +50,7 @@ export function mountUploads(root: HTMLElement, { api, uploads, added }: Options
     bar.hidden = item.state !== 'working';
     if (progress === null) bar.removeAttribute('value');
     else bar.value = progress;
-    el('file-retry', item.row).hidden = item.state !== 'failed';
+    el('file-retry', item.row).hidden = item.state !== 'failed' || Boolean(item.hopeless);
     el('file-dismiss', item.row).hidden = item.state === 'working';
   }
 
@@ -97,6 +101,7 @@ export function mountUploads(root: HTMLElement, { api, uploads, added }: Options
         added(latest, 0);
       } catch (error) {
         item.state = 'failed';
+        item.hopeless = error instanceof ApiProblem && HOPELESS.includes(error.code);
         show(
           item,
           error instanceof ApiProblem ? error.message : 'This file could not be added. Try again.',
