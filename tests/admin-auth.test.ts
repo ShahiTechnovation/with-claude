@@ -335,6 +335,7 @@ describe('the post-login redirect cannot leave the site', () => {
   it.each([
     ['//evil.example.com', '/submissions'],
     ['/\\evil.example.com', '/submissions'],
+    ['/\t/evil.example.com', '/submissions'],
     ['https://evil.example.com', '/submissions'],
     ['http://evil.example.com', '/submissions'],
     ['evil.example.com', '/submissions'],

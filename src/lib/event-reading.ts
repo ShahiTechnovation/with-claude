@@ -321,6 +321,62 @@ const READINGS: Readonly<Record<string, readonly EventReading[]>> = {
       kind: 'recap',
     },
   ],
+  'claude-for-chartered-accountants-meetup-6-december': [
+    {
+      href: 'https://www.linkedin.com/posts/claude-community-bhopal_an-evening-of-curious-minds-live-demos-and-activity-7535777258158952448-jP2Z',
+      title: 'Live demos and practical Claude workflows',
+      sub: 'Claude Community Bhopal’s recap on LinkedIn · 7 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'bhopal-elevencreative-claude-build-workshop': [
+    {
+      href: 'https://www.linkedin.com/posts/aniketsahu115_claudecommunitybhopal-activity-7538250030864994304-Vzvz',
+      title: 'Story to Screen: Claude, ElevenLabs and HeyGen',
+      sub: 'Aniket Sahu’s recap on LinkedIn · 14 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'bhopal-claude-for-founders-meetup-and-workshop': [
+    {
+      href: 'https://www.linkedin.com/posts/theoriginguild_what-happens-when-founders-skip-the-pitch-activity-7538607560099078144-AzIc',
+      title: 'Founders on building with Claude in Bhopal',
+      sub: 'The Origin Guild’s recap on LinkedIn · 15 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'bhopal-claude-code-workshop-l5j0wisz': [
+    {
+      href: 'https://www.linkedin.com/posts/theoriginguild_what-happens-when-a-room-full-of-developers-activity-7539277495590813696-thIm',
+      title: 'Hands-on with Claude Code in Bhopal',
+      sub: 'The Origin Guild’s recap on LinkedIn · 17 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'bhopal-claude-code-build-day': [
+    {
+      href: 'https://www.linkedin.com/posts/claude-community-bhopal_%F0%9D%97%96%F0%9D%97%9F%F0%9D%97%94%F0%9D%97%A8%F0%9D%97%97%F0%9D%97%98-%F0%9D%97%96%F0%9D%97%A2%F0%9D%97%97%F0%9D%97%98-%F0%9D%97%95%F0%9D%97%A8%F0%9D%97%9C%F0%9D%97%9F%F0%9D%97%97-%F0%9D%97%97%F0%9D%97%94%F0%9D%97%AC-activity-7540071770733654016-RCUE',
+      title: 'A voice assistant for Mac wins the Build Day',
+      sub: 'Claude Community Bhopal’s recap on LinkedIn · 19 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'claude-ai-for-creators-and-filmmakers-bhopal-claude-workshop': [
+    {
+      href: 'https://www.linkedin.com/posts/claude-community-bhopal_claude-ai-for-creators-and-filmmakers-bhopal-activity-7540386806802886656-hQal',
+      title: 'Claude for filmmakers, from idea to audience',
+      sub: 'Claude Community Bhopal’s recap on LinkedIn · 20 December 2026',
+      kind: 'recap',
+    },
+  ],
+  'bhopal-claude-code-workshop-sezluyqa': [
+    {
+      href: 'https://www.linkedin.com/posts/theoriginguild_claude-community-build-showcase-bhopal-activity-7542536984678838272-0wqm',
+      title: 'An open-ended build and showcase session',
+      sub: 'The Origin Guild’s recap on LinkedIn · 26 December 2026',
+      kind: 'recap',
+    },
+  ],
 };
 
 /**

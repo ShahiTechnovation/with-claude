@@ -49,9 +49,10 @@ if (Astro.request.method === 'POST') {
 /**
  * Why the middleware sent somebody here, when it was not simply "no session".
  * A deactivated account that keeps being bounced to a blank login form is a
- * bad half-hour for whoever has to explain it.
+ * bad half-hour for whoever has to explain it. `link` comes from `/api/login`.
  */
 const REASONS: Record<string, string> = {
+  link: 'That sign-in link has expired or was already used. Ask for a new one.',
   inactive: 'That account has been deactivated. Ask an administrator.',
   role: 'That account does not have admin access.',
   'unknown-user': 'That account no longer exists.',

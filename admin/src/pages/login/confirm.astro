@@ -1,0 +1,41 @@
+---
+import Admin from '@/layouts/Admin.astro';
+import { safeNext } from '@/server/login';
+
+export const prerender = false;
+
+/**
+ * Where an emailed sign-in link opens.
+ *
+ * Opening it changes nothing, however often it happens: the page only shows a
+ * button. Pressing it posts the token to `/api/login`, which uses the link up
+ * and starts the session.
+ *
+ * A plain form, like the one on the login page, and it works without
+ * JavaScript. The `onsubmit` only switches the button off once pressed, because
+ * a second press while the first is on its way would find the link used.
+ */
+const token = Astro.url.searchParams.get('token');
+const next = safeNext(Astro.url.searchParams.get('next'));
+
+if (Astro.locals.user) return Astro.redirect(next);
+if (!token) return Astro.redirect('/login');
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<Admin title="Sign in" bare>
+  <div class="login">
+    <h1>WITH CLAUDE admin</h1>
+    <p class="hint">Press the button to sign in. This link works once.</p>
+
+    <form method="POST" action="/api/login" onsubmit="this.querySelector('button').disabled = true">
+      <input type="hidden" name="token" value={token} />
+      <input type="hidden" name="next" value={next} />
+
+      <button class="btn btn-solid" type="submit">Sign in</button>
+
+      <p class="hint">If you did not ask for this link, close this page.</p>
+    </form>
+  </div>
+</Admin>

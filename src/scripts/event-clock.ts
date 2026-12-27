@@ -25,23 +25,30 @@
  *                          on the day itself, when the label already says so
  *   [data-clock-chip]      the home feature's chip: the relative day while the
  *                          event is ahead, the lifecycle's name otherwise
- *   [data-clock-register]  removed once registration is no longer open
+ *   [data-clock-register]  removed once the event is over, or while its door is marked closed
  */
 import type { CommunityEvent } from '@/data/types';
 import { relativeDay } from '@/lib/datetime';
-import { labelSaysToday, lifecycleLabel, lifecycleOf, lifecycleTone } from '@/lib/status';
+import {
+  isTakingRegistrations,
+  labelSaysToday,
+  lifecycleLabel,
+  lifecycleOf,
+  lifecycleTone,
+} from '@/lib/status';
 
 for (const root of document.querySelectorAll<HTMLElement>('[data-event-clock]')) {
   const { date, start, end, override } = root.dataset;
   if (!date || !start) continue;
 
-  // The four fields `lifecycleOf` reads, and nothing else of the event.
-  const lifecycle = lifecycleOf({
+  // The four fields the status functions read, and nothing else of the event.
+  const event = {
     date,
     startTime: start,
     endTime: end || undefined,
     statusOverride: override || undefined,
-  } as CommunityEvent);
+  } as CommunityEvent;
+  const lifecycle = lifecycleOf(event);
   const when = relativeDay(date as CommunityEvent['date']);
   const ahead = lifecycle === 'upcoming' || lifecycle === 'today';
 
@@ -64,6 +71,5 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-event-clock]'))
       : lifecycleLabel(lifecycle);
   }
 
-  // `isRegistrationOpen`: only while the event is ahead or running.
-  if (!ahead && lifecycle !== 'live') root.querySelector('[data-clock-register]')?.remove();
+  if (!isTakingRegistrations(event)) root.querySelector('[data-clock-register]')?.remove();
 }

@@ -288,6 +288,17 @@ describe('the event clock', () => {
     expect(soldOut.removed).toEqual(['register']);
   });
 
+  it('takes Register away from a sold-out or closed event while it is running', async () => {
+    for (const override of ['sold-out', 'registration-closed']) {
+      const page = root({ ...event, override }, ['label', 'register'], true);
+      const feature = root({ ...event, override }, ['chip', 'register']);
+      await run('2026-12-06T12:00:00+05:30', [page, feature]);
+      expect(page.elements.label!.textContent, override).toBe('Happening now');
+      expect(page.removed, override).toEqual(['register']);
+      expect(feature.removed, override).toEqual(['register']);
+    }
+  });
+
   it('is wired to both places an event shows its state, with the hooks it reads', () => {
     const page = readFileSync('src/pages/events/[slug].astro', 'utf8');
     const feature = readFileSync('src/components/EventFeature.astro', 'utf8');
@@ -303,8 +314,8 @@ describe('the event clock', () => {
     expect(feature.match(/<span data-clock-chip>\{chip\}<\/span>/g)).toHaveLength(2);
     // One script, and it asks the build's own functions rather than a copy of their rules.
     const script = readFileSync('src/scripts/event-clock.ts', 'utf8');
-    expect(script).toContain(
-      "import { labelSaysToday, lifecycleLabel, lifecycleOf, lifecycleTone } from '@/lib/status';",
+    expect(script).toMatch(
+      /import \{\s*isTakingRegistrations,\s*labelSaysToday,\s*lifecycleLabel,\s*lifecycleOf,\s*lifecycleTone,\s*\} from '@\/lib\/status';/,
     );
     expect(script).toContain("import { relativeDay } from '@/lib/datetime';");
     expect(page).not.toContain('data-event-end');

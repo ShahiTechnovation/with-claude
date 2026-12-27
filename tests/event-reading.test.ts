@@ -50,6 +50,13 @@ const READING_SLUGS = [
   'claude-build-day-22-november',
   'claude-for-working-professionals-26-november',
   'claude-code-workshop-for-government-officials-29-november',
+  'claude-for-chartered-accountants-meetup-6-december',
+  'bhopal-elevencreative-claude-build-workshop',
+  'bhopal-claude-for-founders-meetup-and-workshop',
+  'bhopal-claude-code-workshop-l5j0wisz',
+  'bhopal-claude-code-build-day',
+  'claude-ai-for-creators-and-filmmakers-bhopal-claude-workshop',
+  'bhopal-claude-code-workshop-sezluyqa',
 ];
 
 describe('the event pages’ reading links', () => {
@@ -420,8 +427,62 @@ describe('the event pages’ reading links', () => {
     }
   });
 
-  it('leaves Dec 6 and the Nov 22 About alone', () => {
-    expect(readingForEvent('claude-for-chartered-accountants-meetup-6-december')).toEqual([]);
+  it('adds the December organiser recaps, one for each event that has one', () => {
+    const accepted = [
+      [
+        'claude-for-chartered-accountants-meetup-6-december',
+        'https://www.linkedin.com/posts/claude-community-bhopal_an-evening-of-curious-minds-live-demos-and-activity-7535777258158952448-jP2Z',
+        'Live demos and practical Claude workflows',
+        'Claude Community Bhopal’s recap on LinkedIn · 7 December 2026',
+      ],
+      [
+        'bhopal-elevencreative-claude-build-workshop',
+        'https://www.linkedin.com/posts/aniketsahu115_claudecommunitybhopal-activity-7538250030864994304-Vzvz',
+        'Story to Screen: Claude, ElevenLabs and HeyGen',
+        'Aniket Sahu’s recap on LinkedIn · 14 December 2026',
+      ],
+      [
+        'bhopal-claude-for-founders-meetup-and-workshop',
+        'https://www.linkedin.com/posts/theoriginguild_what-happens-when-founders-skip-the-pitch-activity-7538607560099078144-AzIc',
+        'Founders on building with Claude in Bhopal',
+        'The Origin Guild’s recap on LinkedIn · 15 December 2026',
+      ],
+      [
+        'bhopal-claude-code-workshop-l5j0wisz',
+        'https://www.linkedin.com/posts/theoriginguild_what-happens-when-a-room-full-of-developers-activity-7539277495590813696-thIm',
+        'Hands-on with Claude Code in Bhopal',
+        'The Origin Guild’s recap on LinkedIn · 17 December 2026',
+      ],
+      [
+        'bhopal-claude-code-build-day',
+        'https://www.linkedin.com/posts/claude-community-bhopal_%F0%9D%97%96%F0%9D%97%9F%F0%9D%97%94%F0%9D%97%A8%F0%9D%97%97%F0%9D%97%98-%F0%9D%97%96%F0%9D%97%A2%F0%9D%97%97%F0%9D%97%98-%F0%9D%97%95%F0%9D%97%A8%F0%9D%97%9C%F0%9D%97%9F%F0%9D%97%97-%F0%9D%97%97%F0%9D%97%94%F0%9D%97%AC-activity-7540071770733654016-RCUE',
+        'A voice assistant for Mac wins the Build Day',
+        'Claude Community Bhopal’s recap on LinkedIn · 19 December 2026',
+      ],
+      [
+        'claude-ai-for-creators-and-filmmakers-bhopal-claude-workshop',
+        'https://www.linkedin.com/posts/claude-community-bhopal_claude-ai-for-creators-and-filmmakers-bhopal-activity-7540386806802886656-hQal',
+        'Claude for filmmakers, from idea to audience',
+        'Claude Community Bhopal’s recap on LinkedIn · 20 December 2026',
+      ],
+      [
+        'bhopal-claude-code-workshop-sezluyqa',
+        'https://www.linkedin.com/posts/theoriginguild_claude-community-build-showcase-bhopal-activity-7542536984678838272-0wqm',
+        'An open-ended build and showcase session',
+        'The Origin Guild’s recap on LinkedIn · 26 December 2026',
+      ],
+    ] as const;
+
+    for (const [slug, href, title, sub] of accepted) {
+      expect(readingForEvent(slug)).toEqual([{ href, title, sub, kind: 'recap' }]);
+    }
+    expect(readingForEvent('bhopal-claude-code-for-developers-workshop')).toEqual([]);
+  });
+
+  it('claims no chartered accountants for Dec 6 and leaves the Nov 22 About alone', () => {
+    const dec6 = readingForEvent('claude-for-chartered-accountants-meetup-6-december');
+    expect(dec6).toHaveLength(1);
+    expect(`${dec6[0].title} ${dec6[0].sub}`).not.toMatch(/accountant|\bCAs?\b/i);
 
     const source = page();
     expect(source).toContain('<h2 id="about-heading" class="event-h2">About</h2>');
