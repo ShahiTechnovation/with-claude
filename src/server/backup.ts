@@ -34,10 +34,18 @@
  * Function: one connection, one query per table, gzip and AES over a few MB;
  * seconds, most of it waiting on Neon. Retention is skipped (and left for the
  * next night) when the run has already taken 30 of its 40 seconds.
+ *
+ * ── HOW ANYONE KNOWS IT WORKED ───────────────────────────────────────────
+ *
+ * Each stored backup's time, size, tables and rows go in one
+ * `integration_state` row, and so does the reason a failed one failed
+ * (`src/server/nightly.ts`). `/api/health` reports the row and the morning
+ * check reads it, so nothing has to list the store to find out.
  */
 import { randomBytes } from 'node:crypto';
 import { del, list, put } from '@vercel/blob';
 import { createEncryptedBackup, type AnyDatabase } from '../../db/backup/export';
+import { recordBackup, type BackupFailure } from './nightly';
 
 export const BACKUP_PREFIX = 'db-backups/';
 const NAME = /^db-backups\/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-[0-9a-f]{32}\.wcbak$/;
@@ -150,12 +158,36 @@ export async function runNightlyBackup(
   const started = Date.now();
   const createdAt = options.now?.() ?? new Date();
 
-  const { file, manifest } = await createEncryptedBackup(options.db, options.recipients, {
-    now: createdAt,
-    commit: options.commit ?? null,
+  let step: BackupFailure = 'export';
+  let backup: Awaited<ReturnType<typeof createEncryptedBackup>>;
+  try {
+    backup = await createEncryptedBackup(options.db, options.recipients, {
+      now: createdAt,
+      commit: options.commit ?? null,
+    });
+    step = 'upload';
+    await options.store.put(backupPathname(createdAt), backup.file);
+  } catch (error) {
+    if (step === 'upload' && /store has been suspended/i.test(String(error))) {
+      step = 'store-suspended';
+    }
+    await recordBackup(options.db, {
+      lastFailure: { at: createdAt.toISOString(), reason: step },
+    });
+    throw error;
+  }
+
+  const { file, manifest } = backup;
+  const stored = {
+    tables: manifest.tables.length,
+    rows: manifest.tables.reduce((sum, t) => sum + t.rows, 0),
+    bytes: file.length,
+  };
+  // Before the pruning, which the 40-second cap may cut short.
+  await recordBackup(options.db, {
+    lastSuccess: { at: manifest.createdAt, ...stored },
+    lastFailure: null,
   });
-  const pathname = backupPathname(createdAt);
-  await options.store.put(pathname, file);
 
   let retention: NightlyBackupResult['retention'];
   if (Date.now() - started > RETENTION_CUTOFF_MS) {
@@ -176,9 +208,7 @@ export async function runNightlyBackup(
 
   return {
     createdAt: manifest.createdAt,
-    tables: manifest.tables.length,
-    rows: manifest.tables.reduce((sum, t) => sum + t.rows, 0),
-    bytes: file.length,
+    ...stored,
     elapsedMs: Date.now() - started,
     retention,
   };
