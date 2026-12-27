@@ -78,7 +78,7 @@ const page = doc.event.page && new URL(doc.event.page, publicOrigin).href;
       <ul class="photo-list" data-el="removed-list"></ul>
     </section>
 
-    <section class="publish-bar" aria-label="Publish">
+    <section class="publish-bar" aria-label="Publish" data-el="bar">
       <p class="notice notice-ok" role="status" data-el="status" hidden></p>
       <p class="notice notice-error" role="alert" data-el="alert" hidden></p>
       <div class="consent" data-el="consent-row" hidden>
@@ -160,6 +160,9 @@ const page = doc.event.page && new URL(doc.event.page, publicOrigin).href;
         <div class="photo-body">
           <p data-el="removed-alt"></p>
           <p class="photo-hint" data-el="removed-when"></p>
+          <p class="photo-hint is-error" data-el="still-public" hidden>
+            Still public: the website has not been told to take it down.
+          </p>
           <div class="actions">
             <button class="btn btn-danger" type="button" data-el="tell-again" hidden
               >Tell the website again</button

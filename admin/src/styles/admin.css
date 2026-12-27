@@ -821,6 +821,7 @@ td .actions {
 
 .drop {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
   padding: var(--s-5);
   border: 1px dashed var(--rule-strong);
@@ -834,6 +835,10 @@ td .actions {
 
 .drop label {
   margin: 0;
+}
+
+.drop input {
+  max-width: 100%;
 }
 
 /* Stays in view, so Publish and what it last said are never a scroll away. */
@@ -882,11 +887,6 @@ td .actions {
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink);
-}
-
-/* Tabbing to a control never leaves it under the bar. */
-html:has(.publish-bar) {
-  scroll-padding-bottom: 14rem;
 }
 
 .remove-dialog {

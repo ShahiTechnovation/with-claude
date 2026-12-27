@@ -62,6 +62,13 @@ describe('publishOffer', () => {
     expect(offer).toMatchObject({ photoIds: [], needsConsent: false, blocked: null });
   });
 
+  it('says so when a removed photo is still public', () => {
+    const gone = { ...photo('a', 'live'), removedAt: null, removedBy: null, reason: null };
+    const removedPhotos = [{ ...gone, restoreUntil: null, stillPublic: true }];
+    const page = doc([], { removed: removedPhotos, unpublishedChanges: true });
+    expect(publishOffer(page, saved, false, false).summary).toContain('still public');
+  });
+
   it('is off when nothing waits, and does not call a waiting photo up to date', () => {
     const live = publishOffer(doc([photo('a', 'live')]), saved, false, false);
     expect(live.blocked).not.toBeNull();

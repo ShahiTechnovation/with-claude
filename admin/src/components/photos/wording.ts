@@ -122,7 +122,9 @@ export function publishOffer(
   }
   if (edits) {
     return {
-      summary: 'Your changes are saved here, but the website does not show them yet.',
+      summary: doc.removed.some((photo) => photo.stillPublic)
+        ? 'A removed photo is still public, because the website was not told to update.'
+        : 'Your changes are saved here, but the website does not show them yet.',
       button: 'Publish changes',
       photoIds,
       needsConsent: false,

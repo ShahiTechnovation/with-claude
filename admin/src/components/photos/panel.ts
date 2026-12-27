@@ -48,8 +48,6 @@ export function mountPhotos(root: HTMLElement): void {
   /** Alt text the server has not confirmed yet, by photo. */
   const typed = new Map<string, string>();
   const altNotes = new Map<string, { text: string; failed: boolean }>();
-  /** Removals the website was not told about. */
-  const notTold = new Set<string>();
   const cards = new Map<string, HTMLElement>();
   const removedCards = new Map<string, HTMLElement>();
   let publishing = false;
@@ -250,8 +248,9 @@ export function mountPhotos(root: HTMLElement): void {
           ? `You can restore it until ${dayInIndia(photo.restoreUntil)}.`
           : 'A moderator took it down from a report, so it can only be restored there.'
       }`;
+      el('still-public', card).hidden = !photo.stillPublic;
       el('restore', card).hidden = !photo.restoreUntil;
-      el('tell-again', card).hidden = !notTold.has(photo.id);
+      el('tell-again', card).hidden = !photo.stillPublic;
     }
   }
 
@@ -400,8 +399,6 @@ export function mountPhotos(root: HTMLElement): void {
       const next = await api.remove(id);
       const hasPage = Boolean(next.event.page);
       const told = wasStaged || !hasPage || next.website?.started !== false;
-      if (told) notTold.delete(id);
-      else notTold.add(id);
       typed.delete(id);
       apply(next);
       say(removedMessage(next.website, wasStaged, hasPage), told ? 'ok' : 'error');
@@ -419,7 +416,6 @@ export function mountPhotos(root: HTMLElement): void {
     say('Restoring…', 'info');
     try {
       const next = await api.restore(id);
-      notTold.delete(id);
       apply(next);
       say(restored(next.website, Boolean(next.event.page)));
       cards.get(id)?.focus();
@@ -486,4 +482,10 @@ export function mountPhotos(root: HTMLElement): void {
   });
 
   render();
+
+  // Whatever the bar is saying, tabbing to a control scrolls it clear of the bar.
+  const bar = el('bar');
+  new ResizeObserver(() => {
+    document.documentElement.style.scrollPaddingBottom = `${bar.offsetHeight + 16}px`;
+  }).observe(bar);
 }
