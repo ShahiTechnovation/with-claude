@@ -602,7 +602,7 @@ beside it marked `manual`, which is what makes it survive the next sync.
 
 ## 9. Scheduled work
 
-`vercel.json`, all four **daily** — Hobby runs cron daily only, and an hourly
+`vercel.json`, all five **daily** — Hobby runs cron daily only, and an hourly
 expression there does not produce hourly runs:
 
 | path                          | UTC     | observed      | why                                          |
@@ -611,6 +611,7 @@ expression there does not produce hourly runs:
 | `/api/cron/events-sync`       | `45 21` | about 21:47   | fetch and reconcile the feed                 |
 | `/api/cron/rebuild`           | `30 22` | about 23:13   | deploy hook, so prerendered pages see it     |
 | `/api/cron/db-backup`         | `45 22` | 22:56 (first) | encrypted backup, `docs/runbook-backups.md`  |
+| `/api/cron/nightly-check`     | `0 1`   | —             | emails someone if the night went wrong       |
 
 Hobby only promises the hour. In practice each job fires a fixed delay after
 its schedule, the same every night: since at least 8 December 2026 the events
@@ -631,6 +632,37 @@ configured is a 503, not a bypass** — an open endpoint that hammers a
 third-party feed and writes to production is not something to leave open
 because a variable was forgotten.
 
+### How anyone hears about a bad night
+
+`nightly-check` (`src/server/nightly.ts`) looks at the backup, the event sync
+and the rebuild, and sends one email to `NIGHTLY_ALERT_EMAIL` if any of them is
+wrong:
+
+| job     | it worked when                                                           | read from                            |
+| ------- | ------------------------------------------------------------------------ | ------------------------------------ |
+| backup  | one was stored since 21:00 UTC                                           | `integration_state` `nightly.backup` |
+| sync    | every enabled source synced since 21:00 UTC and did not fail             | `event_sources`                      |
+| rebuild | the nightly call was made, and the site now answering was built after it | `nightly.rebuild` and the snapshot   |
+
+The build decides the last one, not the deploy hook's answer, so a failed
+build, a build Vercel is holding and a rollback all count as wrong. Nothing
+here lists Vercel Blob, where each list counts against a small monthly limit.
+
+**Two clocks.** A check only Vercel starts says nothing on the day Vercel's
+crons stop, so `.github/workflows/nightly-check.yml` calls the same address
+about two hours later. It holds no secret: `src/server/http/github-actions.ts`
+accepts the token GitHub signs for that file on `main`, so it also gets in when
+`CRON_SECRET` is what is missing. The address is under `/api/cron/` because the
+firewall challenges scripts everywhere else. The email carries the night as its
+Resend idempotency key, so the two calls send one email.
+
+**What still goes unheard:** a bad night on which GitHub's run is missing too.
+GitHub may start a scheduled run late or drop it, and it stops a public
+repository's schedules after 60 days without activity. Vercel's clock alone
+cannot report that Vercel's crons stopped, or that the email could not be sent.
+Nor does anything here see an email bounce, so send a test one after changing
+the address.
+
 ---
 
 ## 10. Environment
@@ -647,6 +679,7 @@ Required in production:
 | `PRIVY_APP_ID`                  | server; must be the same app                |
 | `RESEND_API_KEY`, `RESEND_FROM` | transactional mail                          |
 | `VERCEL_DEPLOY_HOOK_URL`        | every rebuild; set on both Vercel projects  |
+| `NIGHTLY_ALERT_EMAIL`           | the one address told about a bad night      |
 
 Optional: `PRIVY_VERIFICATION_KEY` (JWKS fallback otherwise),
 `PRIVY_APP_SECRET` (no code reads it today), `LUMA_*` (all default to the
@@ -656,9 +689,10 @@ connecting the Blob store sets only `BLOB_STORE_ID`, so it is set by hand).
 `GET /api/health` reports every one of these as a **boolean** — never a value,
 a prefix or a length. It also reports database reachability, latency, region,
 per-source sync freshness, because a feed that stopped parsing three weeks ago
-looks exactly like a quiet community until someone checks `lastSyncedAt`, and
-`migrations`: the latest applied migration's tag and how many migrations this
-deployment has that the database does not (`pending`) or the reverse
+looks exactly like a quiet community until someone checks `lastSyncedAt`,
+`backup`: the last one stored (time, size, tables, rows) and any failure since,
+and `migrations`: the latest applied migration's tag and how many migrations
+this deployment has that the database does not (`pending`) or the reverse
 (`unknown`). These details need `Authorization: Bearer $CRON_SECRET`, and only
 then does it query the database: `ok` is `false`, with a 503, when the
 database cannot be reached.

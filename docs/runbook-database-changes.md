@@ -30,7 +30,8 @@ laptop, so the procedure is the safety net: nothing in CI or in the deploy appli
   host. Exit codes: `0` in sync, `1` pending or unknown, `2` could not check.
 - **New code fails on an old schema.** A whole-row Drizzle select names every column in
   `db/schema.ts`, so code that knows a column the database lacks fails on every read of that table.
-  A push to `main` deploys both the public site and the admin.
+  A push to `main` deploys the public site, and the admin too when it changes anything the admin
+  may use, which includes all of `db/`.
 - **Public pages show the database as of their build.** A data change reaches the site only after a
   rebuild: the nightly one at 22:30 UTC (04:00 IST), or a redeploy.
 - **Previews and local Vercel tooling use the Neon `staging` branch.** Since 2026-12-15 the
