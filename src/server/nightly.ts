@@ -338,7 +338,7 @@ function judgeRebuild(
   } else if (call?.outcome === 'not-configured') {
     wrong = "it could not start, because the deploy hook's address is not set in Vercel.";
     next =
-      'Set VERCEL_DEPLOY_HOOK_URL in Vercel > with-claude > Settings > Environment Variables, then redeploy.';
+      'Put it back in Vercel > with-claude > Settings > Environment Variables, then redeploy. The README names the variable, under Scheduled jobs.';
   }
   // A hook that did not answer has usually started the build all the same
   // (`src/server/rebuild.ts`), so the build decides.

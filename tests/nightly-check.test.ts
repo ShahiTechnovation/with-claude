@@ -409,7 +409,7 @@ You get this email only when something is wrong, and at most once a night.`,
     await morning();
     expect(emails).toHaveLength(1);
     expect(emails[0]!.text).toContain("the deploy hook's address is not set in Vercel.");
-    expect(emails[0]!.text).toContain('What to do: Set VERCEL_DEPLOY_HOOK_URL');
+    expect(emails[0]!.text).toContain('What to do: Put it back in Vercel');
     expect(emails[0]!.text).not.toContain('/api/cron/rebuild/ > Run');
   });
 
