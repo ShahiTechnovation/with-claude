@@ -116,10 +116,17 @@ export function redact(message: string, url: string): string {
     .reduce((text, secret) => text.split(secret).join('[redacted]'), message);
 }
 
+/**
+ * The client for this host. A dropped connection rejects the waiting query,
+ * which `runStatus` reports, and also emits `error`: with no listener, that
+ * would crash the process first, with exit 1.
+ */
 export function clientFor(url: string): StatusClient {
-  return isNeonUrl(url)
+  const client = isNeonUrl(url)
     ? new NeonClient({ connectionString: url })
     : new NodeClient({ connectionString: url });
+  client.on('error', () => undefined);
+  return client;
 }
 
 const iso = (when: number) => (Number.isFinite(when) ? new Date(when).toISOString() : String(when));
@@ -168,6 +175,13 @@ export function formatStatus(
   return lines.join('\n');
 }
 
+/**
+ * The whole check: its exit code, and what to print.
+ *
+ * `end()` is not awaited. Once a connection has failed, Neon's client never
+ * finishes ending it, and Node would run out of work and exit 0 with nothing
+ * printed.
+ */
 export async function runStatus(
   url: string,
   connect: (url: string) => StatusClient = clientFor,
@@ -187,10 +201,10 @@ export async function runStatus(
     };
   } catch (error) {
     const e = (error ?? {}) as { code?: unknown; message?: unknown };
-    const detail = [e.code, e.message].filter((part) => part).join(' ') || 'unknown error';
+    const detail = [e.code, e.message].filter((part) => part).join(' ') || 'the connection failed';
     return { code: 2, output: `db:status could not read ${host}: ${redact(String(detail), url)}` };
   } finally {
-    await client?.end().catch(() => undefined);
+    client?.end().catch(() => undefined);
   }
 }
 
