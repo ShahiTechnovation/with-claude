@@ -15,10 +15,14 @@
  *
  * ── THE ONLY WAY IN ──────────────────────────────────────────────────────
  *
- * One email, one link, five minutes. No passwords: there is nothing to
- * phish, nothing to reuse from another site, and nothing to hash badly.
+ * One email, one link, one button, ten minutes. No passwords: there is nothing
+ * to phish, nothing to reuse from another site, and nothing to hash badly.
  *
- * `disableSignUp: true` means opening a link for an address with no row in
+ * The link opens `/login/confirm`, which only shows the button. Pressing it
+ * posts to `/api/login`, and that is where the link is used up and the session
+ * starts.
+ *
+ * `disableSignUp: true` means using a link for an address with no row in
  * `users` mints no account and no session. The allowlist is checked a second
  * time, before anything is sent, in `requestMagicLink()` below — because the
  * plugin's own check happens at verification, which would mean posting an
@@ -100,6 +104,12 @@ function build() {
     /** There is no password anywhere in this system. */
     emailAndPassword: { enabled: false },
 
+    /**
+     * The library's own address for using a link up is not served. Only
+     * `signInWithLink()` in `login.ts` does that, by calling it directly.
+     */
+    disabledPaths: ['/magic-link/verify'],
+
     session: {
       expiresIn: SESSION_TTL_SECONDS,
       // Re-issued once a session is more than an hour old, so an active
@@ -151,12 +161,20 @@ function build() {
     plugins: [
       magicLink({
         expiresIn: LINK_TTL_SECONDS,
-        // Opening a link for an unknown address creates nothing.
+        // Using a link for an unknown address creates nothing.
         disableSignUp: true,
         // The database stores a hash, never the live token.
         storeToken: 'hashed',
-        sendMagicLink: async ({ email, url }) => {
-          await sendMagicLinkEmail({ to: email, url, expiresInMinutes: LINK_TTL_SECONDS / 60 });
+        sendMagicLink: async ({ email, token, url }) => {
+          // Our page rather than the library's URL, with the same token and return path.
+          const link = new URL('/login/confirm', baseURL);
+          link.searchParams.set('token', token);
+          link.searchParams.set('next', new URL(url).searchParams.get('callbackURL') ?? '');
+          await sendMagicLinkEmail({
+            to: email,
+            url: link.href,
+            expiresInMinutes: LINK_TTL_SECONDS / 60,
+          });
         },
       }),
     ],

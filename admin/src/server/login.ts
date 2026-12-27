@@ -1,5 +1,5 @@
 /**
- * Asking for a sign-in link.
+ * Asking for a sign-in link, and using it.
  *
  * ── THE ONE RULE THIS FILE EXISTS FOR ────────────────────────────────────
  *
@@ -98,9 +98,12 @@ export function safeNext(next: string | null | undefined): string {
   return next && isLocalPath(next) ? next : AFTER_LOGIN;
 }
 
-/** A path on this origin. `//host` and `/\host` both leave it: browsers read `\` as `/`. */
+/**
+ * A path on this origin. `//host` and `/\host` both leave it: browsers read `\` as `/`, and
+ * they skip a tab or a line break, so only printable ASCII passes. A real path is always that.
+ */
 export function isLocalPath(path: string): boolean {
-  return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\');
+  return /^\/(?![/\\])[!-~]*$/.test(path);
 }
 
 export async function requestMagicLink(
@@ -159,4 +162,24 @@ export async function requestMagicLink(
       error: 'The sign-in link could not be sent. Tell an administrator.',
     };
   }
+}
+
+/**
+ * Use a link up and start its owner's session. Nothing else in the admin does either.
+ *
+ * The library checks the token and its expiry and deletes it in one step, so of several presses
+ * exactly one gets a session. Returns the session cookies to set, or undefined for a link that
+ * has expired, was used already or never existed.
+ */
+export async function signInWithLink(
+  token: string,
+  headers: Headers,
+): Promise<string[] | undefined> {
+  const response = await auth().api.magicLinkVerify({
+    query: { token },
+    headers,
+    asResponse: true,
+  });
+  // A session is a 200. A refused link is a redirect.
+  return response.ok ? response.headers.getSetCookie() : undefined;
 }
