@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { speakers } from '@/data/speakers';
 import { events } from '@/data/events';
-import { sponsorContact } from '@/data/site';
+import { participationPaths, sponsorContact } from '@/data/site';
 import { asset } from '@/lib/images';
 
 const source = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
@@ -39,6 +39,8 @@ describe('the speakers record', () => {
       const url = new URL(speaker.x!);
       expect(url.protocol, speaker.slug).toBe('https:');
       expect(url.hostname, speaker.slug).toMatch(/^(www\.)?(x|twitter)\.com$/);
+      // A handle, not the X home page.
+      expect(url.pathname, speaker.slug).toMatch(/^\/[A-Za-z0-9_]{1,15}\/?$/);
     }
   });
 
@@ -49,11 +51,38 @@ describe('the speakers record', () => {
   });
 });
 
+describe('the speakers page', () => {
+  const page = source('src/pages/speakers.astro');
+
+  /**
+   * It threw when a speaker's event was not public, which stopped the whole build, and with it
+   * the takedown that unpublished the event. The test above keeps the slugs right instead.
+   */
+  it('builds whether or not a speaker’s event is still public', () => {
+    const frontmatter = page.slice(0, page.indexOf('\n---\n', 3));
+    expect(frontmatter).not.toMatch(/\bthrow\b|publicEvents|eventSlugs/);
+  });
+
+  it('sends "Apply to be a speaker" to the talk form', () => {
+    expect(page).toContain("participationPaths.find((path) => path.id === 'speak')!.url!");
+    expect(page).toMatch(/hero-cta" href=\{speakerForm\}/);
+    expect(participationPaths.find((path) => path.id === 'speak')?.url).toMatch(/^https:/);
+  });
+});
+
 describe('the sponsors page', () => {
   const page = source('src/pages/sponsors.astro');
 
   it('leaves the reach-out link empty or pointing at https', () => {
     if (sponsorContact.url) expect(new URL(sponsorContact.url).protocol).toBe('https:');
+  });
+
+  it('offers the Partner form, not a promise of one', () => {
+    const partner = participationPaths.find((path) => path.id === 'partner');
+    expect(partner?.url).toMatch(/^https:\/\/tally\.so\/r\//);
+    expect(sponsorContact.url).toBe(partner!.url);
+    expect(page).toContain('href={sponsorContact.url}');
+    expect(page).not.toMatch(/coming soon/i);
   });
 
   /**

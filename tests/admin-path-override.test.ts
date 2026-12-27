@@ -105,6 +105,8 @@ describe('the admin gate decides on the route that will run', () => {
     ['/login', '/login'],
     ['/login/', '/login'],
     ['/login?next=%2Fsubmissions', '/login'],
+    ['/login/confirm?token=x&next=%2Fsubmissions', '/login/confirm'],
+    ['/api/login', '/api/login'],
     ['/api/auth', '/api/auth/[...all]'],
     ['/api/auth/', '/api/auth/[...all]'],
     ['/api/auth/get-session', '/api/auth/[...all]'],
