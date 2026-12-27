@@ -154,7 +154,8 @@ export function mountPhotos(root: HTMLElement): void {
     });
     // The browser scrolls only the caret into view, which can leave the box partly under the bar.
     alt.addEventListener('focus', () => alt.scrollIntoView({ block: 'nearest' }));
-    alt.addEventListener('change', () => void saveAlt(id));
+    // Not `change`: the browser skips it when the text is back to what it was when the box was entered.
+    alt.addEventListener('blur', () => void saveAlt(id));
     // Alt text is one line, so Enter saves it.
     alt.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.isComposing) return;
