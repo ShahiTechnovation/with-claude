@@ -304,22 +304,17 @@ function present(
       restoreUntil: row.removedHere
         ? new Date(removedAt(row).getTime() + RESTORE_MS).toISOString()
         : null,
+      stillPublic: needsRebuild(event, row, askedAt, now),
     })),
-    unpublishedChanges: hasUnpublishedChanges(event, rows, askedAt, now),
+    unpublishedChanges: rows.some((row) => needsRebuild(event, row, askedAt, now)),
     uploads: { ready: false, types: ['image/jpeg', 'image/webp'], maxBytes: 4 * 1024 * 1024 },
     previewsExpireAt: null,
   };
 }
 
-/** A published photo, or one that was, changed since the last rebuild was asked for. */
-const hasUnpublishedChanges = (
-  event: EventRef,
-  rows: PhotoRow[],
-  askedAt: number | null,
-  now: Date,
-): boolean =>
-  event.page !== null &&
-  rows.some((row) => hasConsent(row) && onSite(row.updatedAt, askedAt, now) === 'no');
+/** The site shows the photo as it was before its last change, and has not been asked to rebuild since. */
+const needsRebuild = (event: EventRef, row: PhotoRow, askedAt: number | null, now: Date): boolean =>
+  event.page !== null && hasConsent(row) && onSite(row.updatedAt, askedAt, now) === 'no';
 
 /** The event's photos, or null when there is no such event. */
 export async function eventPhotos(
@@ -552,7 +547,7 @@ export async function publishPhotos(
   }
   return save(eventId, db, async ({ tx, event, rows, askedAt, canPublish, now }) => {
     if (!photoIds.length) {
-      if (hasUnpublishedChanges(event, rows, askedAt, now)) return 'normal';
+      if (rows.some((row) => needsRebuild(event, row, askedAt, now))) return 'normal';
       throw new PhotoError(409, 'nothing_to_publish', 'There is nothing to publish.');
     }
 

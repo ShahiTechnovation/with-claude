@@ -588,10 +588,17 @@ describe('with migration 0023', () => {
       const first = await call(remove, 'POST', { eventId, photoId: id });
       expect(first.body.website).toEqual({ update: 'later', started: false });
       expect(first.body.photos).toEqual([]);
+      expect(first.body.removed).toEqual([expect.objectContaining({ id, stillPublic: true })]);
+      // On a reload too, also with the state a refused call really leaves.
+      expect((await read()).removed[0].stillPublic).toBe(true);
+      await rebuildAskedFor(null);
+      expect((await read()).removed[0].stillPublic).toBe(true);
 
       deploys.outcome = undefined;
       const second = await call(remove, 'POST', { eventId, photoId: id });
       expect(second.body.website).toEqual({ update: 'soon', started: true });
+      expect(second.body.removed).toEqual([expect.objectContaining({ id, stillPublic: false })]);
+      expect((await read()).removed[0].stillPublic).toBe(false);
       const third = await call(remove, 'POST', { eventId, photoId: id });
       expect(third).toMatchObject({ status: 200, body: { website: null } });
       expect(deploys.calls).toEqual([{ urgent: true }, { urgent: true }]);
@@ -601,11 +608,22 @@ describe('with migration 0023', () => {
     it('needs no rebuild for a photo that was never public, before or after', async () => {
       const id = await stagedPhoto('Wrong file');
       const removed = await call(remove, 'POST', { eventId, photoId: id });
-      expect(removed.body).toMatchObject({ website: null, unpublishedChanges: false });
+      expect(removed.body).toMatchObject({
+        website: null,
+        unpublishedChanges: false,
+        removed: [{ id, stillPublic: false }],
+      });
       const restored = await call(restore, 'POST', { eventId, photoId: id });
       expect(restored.body.website).toBeNull();
       expect(restored.body.photos[0]).toMatchObject({ id, state: 'staged', consent: null });
       expect(deploys.calls).toEqual([]);
+    });
+
+    it('calls no photo public on an event the site does not show', async () => {
+      const id = await photo('Elsewhere', {}, otherEventId);
+      deploys.outcome = { triggered: false, reason: 'refused', detail: 'HTTP 500' };
+      const { body } = await call(remove, 'POST', { eventId: otherEventId, photoId: id });
+      expect(body.removed).toEqual([expect.objectContaining({ id, stillPublic: false })]);
     });
 
     it('restores for 30 days, then lists it no more', async () => {
