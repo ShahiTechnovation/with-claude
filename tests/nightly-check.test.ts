@@ -399,7 +399,18 @@ You get this email only when something is wrong, and at most once a night.`,
     await morning();
     expect(emails).toHaveLength(1);
     expect(emails[0]!.text).toContain('Site rebuild: Vercel refused to start it (HTTP 403).');
+    expect(emails[0]!.text).toContain('check that the deploy hook still exists');
     expect(emails[0]!.text).not.toContain('hook.invalid');
+  });
+
+  it('when the rebuild has no deploy hook to call, without suggesting to run it again', async () => {
+    vi.stubEnv('VERCEL_DEPLOY_HOOK_URL', '');
+    await night('2026-12-28');
+    await morning();
+    expect(emails).toHaveLength(1);
+    expect(emails[0]!.text).toContain("the deploy hook's address is not set in Vercel.");
+    expect(emails[0]!.text).toContain('What to do: Set VERCEL_DEPLOY_HOOK_URL');
+    expect(emails[0]!.text).not.toContain('/api/cron/rebuild/ > Run');
   });
 
   it("when nothing ran because Vercel's crons stopped, and only GitHub asked", async () => {

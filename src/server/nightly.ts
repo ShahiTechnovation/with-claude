@@ -328,11 +328,18 @@ function judgeRebuild(
   const due = call ? new Date(call.at) : new Date(began.getTime() + HOUR_MS);
   const live = builtAt ? builtAt >= due : call?.outcome === 'triggered';
 
+  const again = `To start a new one: ${runByHand('rebuild')}.`;
   let wrong: string | undefined;
+  let next = `Look at the newest production build in Vercel > with-claude > Deployments. ${again}`;
   if (jobs && !call) wrong = 'it did not run.';
-  else if (call?.outcome === 'refused') wrong = `Vercel refused to start it (${call.detail}).`;
-  else if (call?.outcome === 'not-configured')
+  else if (call?.outcome === 'refused') {
+    wrong = `Vercel refused to start it (${call.detail}).`;
+    next = `${again} If that is refused too, check that the deploy hook still exists: Vercel > with-claude > Settings > Git > Deploy Hooks.`;
+  } else if (call?.outcome === 'not-configured') {
     wrong = "it could not start, because the deploy hook's address is not set in Vercel.";
+    next =
+      'Set VERCEL_DEPLOY_HOOK_URL in Vercel > with-claude > Settings > Environment Variables, then redeploy.';
+  }
   // A hook that did not answer has usually started the build all the same
   // (`src/server/rebuild.ts`), so the build decides.
   else if (!live)
@@ -350,7 +357,7 @@ function judgeRebuild(
     job: 'rebuild',
     ran: Boolean(call),
     text: `Site rebuild: ${wrong}${builtAt ? ` The live site was built ${stamp(builtAt)}.` : ''}`,
-    next: `Look at the newest production build in Vercel > with-claude > Deployments. To start a new one: ${runByHand('rebuild')}.`,
+    next,
   });
 }
 
