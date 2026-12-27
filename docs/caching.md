@@ -82,7 +82,7 @@ webhook and reconcile, the nightly cron) shares one 35-second deadline between t
 and the hook (`src/server/deadline.ts`). A normal request it makes with less than 22 seconds left is
 skipped as `deadline` and rides the next build, at the latest the nightly one; the nightly call is
 always made, its wait cut to what the run has left; a takedown is never cut. A call that fails gives
-back the 30 seconds and the 10 minutes it claimed; a takedown that fails gives back only its own 10
+back the 5 seconds and the 10 minutes it claimed; a takedown that fails gives back only its own 10
 minutes, and an earlier takedown's stay. The hook's address is a secret and is removed from
 everything `requestRebuild()` logs or returns.
 

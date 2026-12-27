@@ -9,7 +9,7 @@
  *
  *   urgent    always calls the hook                    (a staff takedown)
  *   nightly   always calls the hook
- *   normal    skipped inside 30 s of any call, inside 10 min of an urgent
+ *   normal    skipped inside 5 s of any call, inside 10 min of an urgent
  *             call, after 20 normal calls in the IST day, and after 5 that
  *             one member's own changes started
  *
@@ -192,7 +192,7 @@ describe('requestRebuild', () => {
       await asked;
       await vi.advanceTimersByTimeAsync(9_500);
       expect(await outcome).toEqual({ triggered: true });
-      // Counted: it is the day's second call, and the 30 seconds run from it.
+      // Counted: it is the day's second call, and the 5 seconds run from it.
       expect(await state()).toMatchObject({ at: new Date(T0 + MINUTE).toISOString(), count: 2 });
       expect(await ask(MINUTE + SECOND)).toMatchObject({ reason: 'skipped', detail: 'recent' });
     });
@@ -214,7 +214,7 @@ describe('requestRebuild', () => {
       expect(errors).toHaveBeenCalledExactlyOnceWith(
         '[rebuild] normal: unreachable (The operation was aborted due to timeout)',
       );
-      // The 30 seconds are given back. The call still counts toward the day's 20.
+      // The 5 seconds are given back. The call still counts toward the day's 20.
       expect(await state()).toMatchObject({ at: null, count: 1 });
       expect(await ask(SECOND)).toEqual({ triggered: true });
     });
@@ -349,7 +349,7 @@ describe('requestRebuild', () => {
     }
   });
 
-  it('skips a normal request inside 30 seconds of any call, and lets the next one through', async () => {
+  it('skips a normal request inside 5 seconds of any call, and lets the next one through', async () => {
     for (const first of [{}, { urgent: true }, { nightly: true }] as RebuildOptions[]) {
       await db.delete(schema.integrationState);
       expect(await ask(0, first)).toEqual({ triggered: true });
@@ -362,8 +362,20 @@ describe('requestRebuild', () => {
       });
       expect(fetch).not.toHaveBeenCalled();
     }
-    // The last first call was the nightly one, which holds nothing beyond the 30 seconds.
+    // The last first call was the nightly one, which holds nothing beyond the 5 seconds.
     expect(await ask(RECENT_CALL_MS)).toEqual({ triggered: true });
+  });
+
+  // From the logs of the 53 production builds of 14 to 27 Dec 2026: the earliest read began 7.7
+  // seconds after Vercel created the build, and the call that asked for it comes before that.
+  it('starts another build for a change saved once the last one may be reading the database', async () => {
+    const earliestRead = 7_700;
+    for (const first of [{}, { nightly: true }] as RebuildOptions[]) {
+      await db.delete(schema.integrationState);
+      expect(await ask(0, first)).toEqual({ triggered: true });
+      expect(await ask(earliestRead)).toEqual({ triggered: true });
+    }
+    expect(RECENT_CALL_MS).toBeLessThan(earliestRead);
   });
 
   it('skips a normal request inside 10 minutes of an urgent call, so a takedown is not started over', async () => {
@@ -458,7 +470,7 @@ describe('requestRebuild', () => {
 
   it("a request that is skipped uses up none of the member's share, and a refused one does", async () => {
     expect(await ask(0, { member: alice })).toEqual({ triggered: true });
-    // Inside the 30 seconds: skipped, and still one used.
+    // Inside the 5 seconds: skipped, and still one used.
     expect(await ask(SECOND, { member: alice })).toMatchObject({ detail: 'recent' });
     expect((await state())?.members).toEqual({ [alice]: 1 });
     // The hook refuses: a call was made, so it counts, like the day's 20.
@@ -479,7 +491,7 @@ describe('requestRebuild', () => {
     expect((await state())?.count).toBe(1);
   });
 
-  it('a call the hook refuses gives back its 30 seconds and its hold, and still counts toward the 20', async () => {
+  it('a call the hook refuses gives back its 5 seconds and its hold, and still counts toward the 20', async () => {
     expect(await ask(0, {}, refuses())).toEqual({
       triggered: false,
       reason: 'refused',
@@ -582,7 +594,7 @@ describe('requestRebuild', () => {
   it('tells a member "soon" for a build that will carry the change, and "capped" only for a cap', () => {
     const skipped = (detail: string) => ({ triggered: false, reason: 'skipped', detail }) as never;
     expect(websiteUpdate({ triggered: true })).toBe('soon');
-    // A build under 30 seconds old has not read the database yet.
+    // A build asked for under 5 seconds ago has not read the database yet.
     expect(websiteUpdate(skipped('recent'))).toBe('soon');
     expect(websiteUpdate(skipped('daily-cap'))).toBe('capped');
     expect(websiteUpdate(skipped('member-cap'))).toBe('capped');
