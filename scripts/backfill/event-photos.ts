@@ -654,7 +654,7 @@ export async function buildBackfillPlan(
   // Every path the public reader serves, on any event, filtered the way
   // `src/data/source-db.ts` filters. A path the registry lacks is stale unless
   // the record names it, because then it is already refused as unresolvable.
-  // A null path is an uploaded blob, which the reader skips.
+  // A null path is an uploaded photo: its file comes from the store, not the registry.
   const served = await db
     .selectDistinct({ path: schema.media.path })
     .from(schema.eventPhotos)
