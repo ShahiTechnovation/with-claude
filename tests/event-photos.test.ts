@@ -287,8 +287,9 @@ describe('with migration 0023', () => {
       ['no rebuild since the change', 5 * MINUTE, 10 * MINUTE, ['waiting', true]],
       ['a rebuild two minutes ago', 5 * MINUTE, 2 * MINUTE, ['waiting', false]],
       ['a rebuild four minutes ago', 5 * MINUTE, 4 * MINUTE, ['live', false]],
-      // The limiter skips a second call within 30 seconds: that build carries this change too.
-      ['a change 20 seconds after the call', 10 * MINUTE, 10 * MINUTE + 20_000, ['live', false]],
+      // The limiter skips a second call within 5 seconds: that build carries this change too.
+      ['a change 3 seconds after the call', 10 * MINUTE, 10 * MINUTE + 3_000, ['live', false]],
+      ['a change 20 seconds after the call', 10 * MINUTE, 10 * MINUTE + 20_000, ['waiting', true]],
       ['a refused call, and a recent change', 60 * MINUTE, null, ['waiting', true]],
       ['a refused call, and an old change', 2 * DAY, null, ['live', false]],
     ])('%s', async (_, changed, asked, expected) => {
