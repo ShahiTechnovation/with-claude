@@ -268,14 +268,16 @@ async function lastRebuild(db: Db): Promise<number | null> {
  *
  * An estimate, because nothing records that a build finished. A rebuild asked for in the
  * `RECENT_CALL_MS` before the change carries it: that build has not read the database yet, which is
- * why the limiter skips a second one. After a refused hook call the time is not known, and then
- * only a change old enough for a nightly rebuild counts as shown.
+ * why the limiter skips a second one. Only the last call is known, so a change that a nightly
+ * rebuild has already carried stays `yes` while a later one builds. After a refused hook call the
+ * time is not known, and then only such an old change counts as shown.
  */
 function onSite(changedAt: Date, askedAt: number | null, now: Date): 'no' | 'building' | 'yes' {
   const changed = changedAt.getTime();
-  if (askedAt === null) return now.getTime() - changed > NIGHTLY_MS ? 'yes' : 'no';
+  const nightlySince = now.getTime() - changed > NIGHTLY_MS;
+  if (askedAt === null) return nightlySince ? 'yes' : 'no';
   if (changed > askedAt + RECENT_CALL_MS) return 'no';
-  return now.getTime() - askedAt < BUILD_MS ? 'building' : 'yes';
+  return nightlySince || now.getTime() - askedAt >= BUILD_MS ? 'yes' : 'building';
 }
 
 async function present(

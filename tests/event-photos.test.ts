@@ -232,7 +232,11 @@ describe('the photo routes', () => {
       expect(body).toMatchObject({
         removed: [],
         unpublishedChanges: false,
-        uploads: { ready: false, types: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 4194304 },
+        uploads: {
+          ready: false,
+          types: ['image/jpeg', 'image/png', 'image/webp'],
+          maxBytes: 4194304,
+        },
         previewsExpireAt: null,
       });
       expect(body).not.toHaveProperty('website');
@@ -282,6 +286,7 @@ describe('the photo routes', () => {
       ['no rebuild since the change', 5 * MINUTE, 10 * MINUTE, ['waiting', true]],
       ['a rebuild two minutes ago', 5 * MINUTE, 2 * MINUTE, ['waiting', false]],
       ['a rebuild four minutes ago', 5 * MINUTE, 4 * MINUTE, ['live', false]],
+      ['a rebuild two minutes ago, and an old change', 2 * DAY, 2 * MINUTE, ['live', false]],
       // The limiter skips a second call within 30 seconds: that build carries this change too.
       ['a change 20 seconds after the call', 10 * MINUTE, 10 * MINUTE + 20_000, ['live', false]],
       ['a refused call, and a recent change', 60 * MINUTE, null, ['waiting', true]],
@@ -776,7 +781,7 @@ describe('the photo routes', () => {
       ['still says where it was taken', { exif: true }, {}],
       ['is not the size announced', {}, { size: 10 }],
       ['is not the type announced', {}, { type: 'image/webp' }],
-    ])('deletes a file that %s, and its row', async (_, options, lie) => {
+    ])('deletes a file that %s, and puts nothing on the event', async (_, options, lie) => {
       const { bytes, about } = await aFile(options);
       const { body } = await start({ ...about, ...lie });
       // Straight into the store: a real one refuses the last two before they arrive.
@@ -791,11 +796,14 @@ describe('the photo routes', () => {
         body: { code: 'file_rejected' },
       });
       expect(stored.files.size).toBe(0);
-      expect(await db.select().from(schema.media)).toEqual([]);
+      expect((await read()).photos).toEqual([]);
       expect(await confirm(body.photoId)).toMatchObject({
-        status: 404,
-        body: { code: 'photo_not_found' },
+        status: 409,
+        body: { code: 'not_uploaded' },
       });
+      // The purge finds the key by this row, should another file arrive on the same link.
+      const [row] = await db.select().from(schema.media).where(eq(schema.media.id, body.photoId));
+      expect(row).toMatchObject({ status: 'staged', storageKey });
     });
 
     it('waits for a file that has not arrived', async () => {

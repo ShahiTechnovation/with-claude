@@ -133,8 +133,9 @@ export async function confirmUpload(
     const check = checkImage(bytes, MAX_UPLOAD_BYTES);
     const announced = check.ok && check.type === upload.type && bytes.length === upload.size;
     if (!announced) {
+      // The row stays until the purge. The link may work for another minute, and a file without a
+      // row would never be deleted.
       await store.delete([upload.key]);
-      await db.delete(schema.media).where(eq(schema.media.id, photoId));
       throw new PhotoError(422, 'file_rejected', REJECTED[check.ok ? 'other' : check.reason]);
     }
   }
