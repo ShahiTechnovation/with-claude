@@ -57,8 +57,22 @@ export function restored(website: Website | null | undefined, hasPage: boolean):
   return saidPublished(website.update).replace('Published.', 'Restored.');
 }
 
-export function removed(website: Website | null | undefined, wasStaged: boolean): string {
+export function removeWarning(staged: boolean, hasPage: boolean): string {
+  const what = staged
+    ? 'It has not been published, so it is not on the website.'
+    : hasPage
+      ? 'It comes off the website with the next update, usually within a few minutes.'
+      : 'The website does not show this event, so nobody sees the photo there now.';
+  return `${what} You can restore it for 30 days.`;
+}
+
+export function removed(
+  website: Website | null | undefined,
+  wasStaged: boolean,
+  hasPage: boolean,
+): string {
   if (wasStaged) return 'Removed. It was never on the website.';
+  if (!hasPage) return 'Removed. The website does not show this event.';
   if (website && !website.started) return NOT_TOLD;
   return 'Removed. It stays on the website until the next update, usually within a few minutes.';
 }

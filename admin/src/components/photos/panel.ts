@@ -18,6 +18,7 @@ import {
   photos as countOf,
   publishOffer,
   published,
+  removeWarning,
   removed as removedMessage,
   restored,
 } from './wording';
@@ -346,10 +347,12 @@ export function mountPhotos(root: HTMLElement): void {
     el(control, card).focus({ preventScroll: true });
     card.scrollIntoView({ block: 'nearest' });
     el('moved').textContent = `Moved to position ${to + 1} of ${ids.length}.`;
-    if (!orderQueued) void saveOrder();
+    if (!orderQueued) orderSaved = saveOrder();
   }
 
-  async function saveOrder(): Promise<void> {
+  /** The latest order save, so Publish can wait for it. False when it was not saved. */
+  let orderSaved: Promise<boolean> = Promise.resolve(true);
+  async function saveOrder(): Promise<boolean> {
     orderQueued = true;
     let sent: string[] = [];
     try {
@@ -359,10 +362,12 @@ export function mountPhotos(root: HTMLElement): void {
       });
       if (order?.join() === sent.join()) order = null;
       apply(next);
+      return true;
     } catch (error) {
       order = null;
       render();
       await failed(error, 'The new order was not saved, so the photos are back as they were.');
+      return false;
     }
   }
 
@@ -372,10 +377,10 @@ export function mountPhotos(root: HTMLElement): void {
     removing = id;
     el('remove-title').textContent = `Remove photo ${at(id) + 1}?`;
     el('remove-alt').textContent = altOf(photo);
-    el('remove-text').textContent =
-      photo.state === 'staged'
-        ? 'It has not been published, so nobody has seen it on the website. You can restore it for 30 days.'
-        : 'It comes off the website with the next update, usually within a few minutes. You can restore it for 30 days.';
+    el('remove-text').textContent = removeWarning(
+      photo.state === 'staged',
+      Boolean(doc.event.page),
+    );
     dialog.returnValue = '';
     dialog.showModal();
   }
@@ -393,12 +398,13 @@ export function mountPhotos(root: HTMLElement): void {
     );
     try {
       const next = await api.remove(id);
-      const told = wasStaged || next.website?.started !== false;
+      const hasPage = Boolean(next.event.page);
+      const told = wasStaged || !hasPage || next.website?.started !== false;
       if (told) notTold.delete(id);
       else notTold.add(id);
       typed.delete(id);
       apply(next);
-      say(removedMessage(next.website, wasStaged), told ? 'ok' : 'error');
+      say(removedMessage(next.website, wasStaged, hasPage), told ? 'ok' : 'error');
       if (index >= 0) {
         const after = shown()[Math.min(index, shown().length - 1)];
         (after ? cards.get(after.id)! : el('heading')).focus();
@@ -436,6 +442,8 @@ export function mountPhotos(root: HTMLElement): void {
     renderBar();
     say('Publishing, and telling the website. This can take 20 seconds.', 'info');
     try {
+      // Sent before the order's answer is known, Publish would cover up that it was not saved.
+      if (!(await orderSaved)) return;
       const saves = await Promise.all([...typed.keys()].map(saveAlt));
       if (saves.includes(false)) {
         say(
