@@ -49,6 +49,13 @@ let db: TestDatabase;
 const liveGallery = async () =>
   galleryRooms(new RecordSelectors(await loadLiveRecords(db as never)));
 
+/** What migration 0017 recorded on the six. A build shows no photograph without it. */
+const recordConsent = () =>
+  db
+    .update(schema.media)
+    .set({ consent: true, consentBasis: CONSENT_BASIS })
+    .where(inArray(schema.media.path, LIVE_SIX));
+
 // Derived from the record, never from `wantedPhotos()` (the code under test). The `LIVE_SIX`
 // numbers below stay pinned: that baseline is history and does not move. The synced events the
 // target holds (see ./support/synced-events.ts) count with their photographs.
@@ -125,6 +132,8 @@ describe('the seed reproduces the 81fe1e7 baseline', () => {
     // this script measures the files rather than leaving a later backfill.
     expect(await nullDimensionCount()).toBe(6);
 
+    expect(await liveGallery()).toEqual([]);
+    await recordConsent();
     const rooms = await liveGallery();
     expect(rooms).toHaveLength(2);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(6);
@@ -220,6 +229,7 @@ describe('apply', () => {
     expect(wantedPhotos()).toHaveLength(RECORD.length);
 
     // The real check: what the page derives from what rendered.
+    await recordConsent();
     const rooms = await liveGallery();
     expect(rooms).toHaveLength(ROOMS.length);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(PLATES);
@@ -602,6 +612,7 @@ describe('rollback', () => {
     expect(await photoCount()).toBe(6);
     expect(await mediaPhotoCount()).toBe(6);
 
+    await recordConsent();
     const rooms = await liveGallery();
     expect(rooms).toHaveLength(2);
     expect(rooms.reduce((sum, room) => sum + room.plates.length, 0)).toBe(6);

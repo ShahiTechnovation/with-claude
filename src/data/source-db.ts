@@ -643,7 +643,8 @@ export async function loadRecordSet(db: ReadDatabase): Promise<RecordSet> {
     const photos = (photosByEvent.get(row.id) ?? [])
       .map((photo) => {
         const asset = mediaById.get(photo.mediaId);
-        return asset && asset.path
+        // Consent counts only with its basis: `true` alone does not say what was agreed to.
+        return asset?.path && asset.consent && asset.consentBasis
           ? ({ src: asset.path, alt: asset.alt } satisfies EventPhoto)
           : undefined;
       })

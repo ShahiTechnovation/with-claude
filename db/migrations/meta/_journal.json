@@ -162,6 +162,13 @@
       "when": 1797237074000,
       "tag": "0022_events_luma_placeholder",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798373289000,
+      "tag": "0023_media_storage_and_consent_record",
+      "breakpoints": true
     }
   ]
 }

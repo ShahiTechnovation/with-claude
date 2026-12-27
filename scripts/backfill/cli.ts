@@ -24,9 +24,9 @@
  *           putting a null back would restore the defect rather than the state
  *
  * `plan` and `apply` end the same way, through `planOutcome`: exit 2 when
- * `apply` refuses the plan, or when plates are out of order and there is
- * nothing else to write, because a plain apply cannot move a plate; exit 0
- * otherwise.
+ * `apply` refuses the plan, or when there is nothing else to write and plates
+ * are out of order or belong to an event managed in the admin, because a plain
+ * apply can do neither; exit 0 otherwise.
  *
  * Why this exists instead of `npm run db:import`, and what it will and will not
  * touch: `scripts/backfill/event-photos.ts`.
@@ -236,10 +236,12 @@ export function planOutcome(plan: BackfillPlan): Outcome | null {
 /**
  * `apply` with nothing to write, or null when there is something.
  *
- * Not plain "nothing to do" while DRIFT or MISSING EVENTS is printed above it.
- * The order is part of the record, and this script only appends, so it cannot
- * move a plate: exit 2. A photograph waiting for its event is not a refusal
- * (see `unknownEventSlugs`), so that exits 0, and says what is still to come.
+ * Not plain "nothing to do" while DRIFT, MANAGED IN THE ADMIN or MISSING EVENTS
+ * is printed above it. The order is part of the record, and this script only
+ * appends, so it cannot move a plate: exit 2. Nor can it add one to an event
+ * whose photographs an editor manages: exit 2. A photograph waiting for its
+ * event is not a refusal (see `unknownEventSlugs`), so that exits 0, and says
+ * what is still to come.
  */
 export function nothingToDo(
   plan: Pick<
@@ -249,7 +251,8 @@ export function nothingToDo(
     | 'dimensionUpdates'
     | 'positionDrift'
     | 'photosSkippedForMissingEvent'
-  >,
+  > &
+    Partial<Pick<BackfillPlan, 'leftToAdmin'>>,
 ): Outcome | null {
   if (plan.mediaInserts.length || plan.photoInserts.length || plan.dimensionUpdates.length)
     return null;
@@ -258,6 +261,15 @@ export function nothingToDo(
       lines: [
         `${plan.positionDrift.length} plate(s) are in a different order here than in the record, and a plain ` +
           'apply cannot move them. Roll back the receipt that inserted them, then apply again.',
+      ],
+      code: 2,
+    };
+  }
+  if (plan.leftToAdmin?.length) {
+    return {
+      lines: [
+        `${plan.leftToAdmin.length} photograph(s) are on events whose photographs are managed in the admin. ` +
+          'This script does not write to those events. The admin can add photographs once its storage is set up.',
       ],
       code: 2,
     };
