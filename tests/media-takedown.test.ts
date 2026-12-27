@@ -84,6 +84,9 @@ beforeEach(async () => {
   await db.delete(schema.media);
 });
 
+/** What the public record asks of an event photograph besides its status. */
+const CONSENTED = { consent: true, consentBasis: 'registration_terms' };
+
 /** A media row, published and untombstoned unless the caller says otherwise. */
 async function mediaRow(
   overrides: Partial<typeof schema.media.$inferInsert> = {},
@@ -272,8 +275,8 @@ describe('a taken-down image on a project card', () => {
 
 describe('a taken-down event photograph', () => {
   it('never reaches the public record', async () => {
-    const keptId = await mediaRow({ path: 'events/zz-kept.jpg' });
-    const pulledId = await mediaRow({ path: 'events/zz-pulled.jpg' });
+    const keptId = await mediaRow({ path: 'events/zz-kept.jpg', ...CONSENTED });
+    const pulledId = await mediaRow({ path: 'events/zz-pulled.jpg', ...CONSENTED });
     await db.insert(schema.eventPhotos).values([
       { eventId, mediaId: keptId, position: 1 },
       { eventId, mediaId: pulledId, position: 2 },
@@ -338,7 +341,7 @@ describe('a taken-down project cover', () => {
 
 describe('the moderation round trip', () => {
   it('delete then restore puts the photograph back', async () => {
-    const mediaId = await mediaRow({ path: 'events/zz-round-trip.jpg' });
+    const mediaId = await mediaRow({ path: 'events/zz-round-trip.jpg', ...CONSENTED });
     await db.insert(schema.eventPhotos).values({ eventId, mediaId, position: 1 });
     expect(await publicPhotos()).toEqual(['events/zz-round-trip.jpg']);
 

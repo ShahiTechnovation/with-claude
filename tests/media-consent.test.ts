@@ -8,13 +8,14 @@
  * event registration terms, which permit public web use with no end date).
  * Migration 0017 settled both and backfilled the rows that already existed.
  *
- * Two claims are tested, because they fail in different ways:
+ * Three claims are tested, because they fail in different ways:
  *
  *   1. The import writes the pair on every event photograph, so rows arriving
  *      after 0017 cannot land at the `false` default and split one photograph
  *      set across two consent states.
  *   2. The backfill in 0017 targets event photographs by what they are, leaves
  *      everything else alone, and is safe to run twice.
+ *   3. The site build shows an event photograph only when it has the pair.
  *
  * Claim 2 runs the migration's own SQL, read from the committed file, rather
  * than a re-typed copy of it — a test that agrees with a paraphrase of the
@@ -27,6 +28,7 @@ import { createTestDatabase, type TestDatabase } from '../db/testing';
 import { importRecords, repositoryRecords } from '../db/import';
 import * as schema from '../db/schema';
 import { events } from '../src/data/events';
+import { loadRecordSet } from '../src/data/source-db';
 
 /** The two `UPDATE` statements of 0017, in file order. */
 function backfillStatements(): string[] {
@@ -83,6 +85,41 @@ describe('the import records the permission on every event photograph', () => {
       .from(schema.media)
       .where(and(eq(schema.media.consent, true), isNull(schema.media.consentBasis)));
     expect(orphans).toEqual([]);
+  });
+});
+
+describe('the site build', () => {
+  let db: TestDatabase;
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await importRecords(db, repositoryRecords);
+  }, 120_000);
+
+  afterAll(async () => {
+    await db?.$close();
+  });
+
+  it('shows an event photograph only with consent and its basis', async () => {
+    const event = events.find((e) => (e.photos?.length ?? 0) >= 3)!;
+    const declared = event.photos!.map((photo) => photo.src);
+    const shown = async () =>
+      (await loadRecordSet(db as never)).events
+        .find((e) => e.slug === event.slug)!
+        .photos?.map((photo) => photo.src);
+    const record = (path: string, consent: boolean, consentBasis: string | null) =>
+      db.update(schema.media).set({ consent, consentBasis }).where(eq(schema.media.path, path));
+    expect(await shown()).toEqual(declared);
+
+    await record(declared[0], false, null);
+    // Allowed by a flag that does not say what was agreed to, then by a basis nobody confirmed.
+    await record(declared[1], true, null);
+    expect(await shown()).toEqual(declared.slice(2));
+    await record(declared[1], false, 'registration_terms');
+    expect(await shown()).toEqual(declared.slice(2));
+
+    await record(declared[1], true, 'registration_terms');
+    expect(await shown()).toEqual(declared.slice(1));
   });
 });
 
