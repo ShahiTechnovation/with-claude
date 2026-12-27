@@ -888,13 +888,6 @@ td .actions {
   margin: 0;
 }
 
-/* A phone held sideways has no room for a bar that stays. */
-@media (max-height: 30rem) {
-  .publish-bar {
-    position: static;
-  }
-}
-
 .publish-row {
   display: flex;
   flex-wrap: wrap;

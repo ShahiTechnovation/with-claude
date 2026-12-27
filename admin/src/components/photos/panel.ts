@@ -143,7 +143,9 @@ export function mountPhotos(root: HTMLElement): void {
     alt.setAttribute('aria-describedby', `alt-note-${id}`);
     el('alt-note', card).id = `alt-note-${id}`;
     alt.addEventListener('input', () => {
-      if (alt.value === doc.photos.find((photo) => photo.id === id)?.alt) typed.delete(id);
+      // Back to the saved text. While a save is running, that is still a change to send after it.
+      const back = alt.value === doc.photos.find((photo) => photo.id === id)?.alt;
+      if (back && !saving.has(id)) typed.delete(id);
       else typed.set(id, alt.value);
       newChange();
       altNotes.delete(id);
@@ -312,7 +314,7 @@ export function mountPhotos(root: HTMLElement): void {
       renderCard(id);
       return false;
     }
-    if (tidy(text) === photo.alt) {
+    if (tidy(text) === photo.alt && !saving.has(id)) {
       typed.delete(id);
       altNotes.delete(id);
       renderCard(id);
@@ -325,7 +327,10 @@ export function mountPhotos(root: HTMLElement): void {
     try {
       const next = await api.saveAlt(id, () => tidy((sent = typed.get(id) ?? text)));
       if (typed.get(id) === sent) typed.delete(id);
-      altNotes.set(id, { text: 'Saved. Publish to send it to the website.', failed: false });
+      altNotes.set(id, {
+        text: next.unpublishedChanges ? 'Saved. Publish to send it to the website.' : 'Saved.',
+        failed: false,
+      });
       apply(next);
       return true;
     } catch (error) {
@@ -413,7 +418,7 @@ export function mountPhotos(root: HTMLElement): void {
       const told = !hasPage || next.website?.started !== false;
       typed.delete(id);
       apply(next);
-      say(removedMessage(next.website, hasPage), told ? 'ok' : 'error');
+      say(removedMessage(next.website, wasStaged, hasPage), told ? 'ok' : 'error');
       if (index >= 0) {
         const after = shown()[Math.min(index, shown().length - 1)];
         (after ? cards.get(after.id)! : el('heading')).focus();

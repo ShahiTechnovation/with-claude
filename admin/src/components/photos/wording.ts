@@ -70,9 +70,18 @@ export function removeWarning(staged: boolean, hasPage: boolean): string {
   return `${what} You can restore it for 30 days.`;
 }
 
-export function removed(website: Website | null | undefined, hasPage: boolean): string {
+/** `website` is null when nothing had to be asked: it was never public, or an update already covers it. */
+export function removed(
+  website: Website | null | undefined,
+  wasStaged: boolean,
+  hasPage: boolean,
+): string {
   if (!hasPage) return 'Removed. The website does not show this event.';
-  if (!website) return 'Removed. It was never on the website.';
+  if (!website) {
+    return wasStaged
+      ? 'Removed. It was never on the website.'
+      : 'Removed. The website has already been told to take it down.';
+  }
   if (!website.started) return NOT_TOLD;
   return 'Removed. It stays on the website until the next update, usually within a few minutes.';
 }
