@@ -418,6 +418,11 @@ describe('migration 0021 on production as it stood on 14 December 2026', () => {
       const base = drizzle(client, { schema });
       const prod = Object.assign(base, { $close: () => client.close() }) as Database;
       await migrate(base, { migrationsFolder: folder });
+      // The importer names every column in `db/schema.ts`, so `media` needs the ones 0023 adds.
+      // The migrator runs 0023 again below, where it changes nothing.
+      await client.exec(
+        readFileSync(join(MIGRATIONS_FOLDER, `${journal.entries[23]!.tag}.sql`), 'utf8'),
+      );
       await importRecords(prod);
       await toProductionState(
         { 'claude-impact-lab-september': 'old', 'claude-code-impact-lab-october': 'null' },
