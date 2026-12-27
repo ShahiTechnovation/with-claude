@@ -165,12 +165,62 @@ describe('§18 one event is one event', () => {
       event('e1', '2026-03-01', [credit('a', 'primary_host'), credit('a', 'organizer')]),
     ];
     const [entry] = leaderboard([ambassador('a', 'A')], events, { now: NOW });
-    // Both credits score — they are different contributions, and §19 says one
-    // credit per event/role combination, not one per event.
-    expect(entry.score).toBe(2);
+    // One room is worth one credit, however many roles somebody held in it.
+    expect(entry.score).toBe(1);
     // The event itself appears once. A profile that listed the same room twice
     // would look like a duplicate record, which is what §18 forbids.
     expect(entry.events).toHaveLength(1);
+    // Nor do the profile's figures count it twice: hosted, and not also organised.
+    expect(entry.eventsHosted).toBe(1);
+    expect(entry.roleCounts).toMatchObject({ primary_host: 1, organizer: 0 });
+  });
+
+  it.each<[EventHostRoleName[], EventHostRoleName, number]>([
+    [['organizer', 'primary_host'], 'primary_host', 1],
+    [['co_host', 'organizer'], 'organizer', 1],
+    [['partner', 'co_host'], 'co_host', 0.5],
+    [['speaker', 'partner'], 'partner', 0.25],
+  ])('counts %j on one event at the credit worth the most', (roles, counted, score) => {
+    for (const order of [roles, [...roles].reverse()]) {
+      const events = [
+        event(
+          'e1',
+          '2026-03-01',
+          order.map((role) => credit('a', role)),
+        ),
+      ];
+      const standing = standingOf('a', [ambassador('a', 'A')], events, { now: NOW })!;
+      for (const entry of [standing.allTime, standing.year]) {
+        expect(entry.score).toBe(score);
+        expect(Object.values(entry.roleCounts).reduce((sum, n) => sum + n, 0)).toBe(1);
+        expect(entry.roleCounts[counted]).toBe(1);
+      }
+    }
+  });
+
+  it('counts a confirmed credit over an unconfirmed one worth more, which stays pending', () => {
+    const events = [
+      event('e1', '2026-03-01', [credit('a', 'primary_host', 0.5), credit('a', 'co_host')]),
+    ];
+    const [entry] = leaderboard([ambassador('a', 'A')], events, { now: NOW });
+    expect(entry.score).toBe(0.5);
+    expect(entry.roleCounts).toMatchObject({ primary_host: 0, co_host: 1 });
+    expect(entry.unscoredCredits).toBe(1);
+  });
+
+  it('still counts an event for each person credited on it', () => {
+    const events = [
+      event('e1', '2026-03-01', [
+        credit('a', 'primary_host'),
+        credit('a', 'organizer'),
+        credit('b', 'organizer'),
+      ]),
+    ];
+    const board = leaderboard([ambassador('a', 'A'), ambassador('b', 'B')], events, { now: NOW });
+    expect(board.map((e) => [e.ambassador.slug, e.score])).toEqual([
+      ['a', 1],
+      ['b', 1],
+    ]);
   });
 });
 

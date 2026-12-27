@@ -30,7 +30,7 @@
  * and the activity score computed from them.
  */
 import type { Ambassador, CommunityEvent, EventHostCredit, EventHostRoleName } from '../data/types';
-import { CREDIT_WEIGHTS, isScorable, weightOf } from './credits';
+import { countedCredits, CREDIT_WEIGHTS, isScorable, weightOf } from './credits';
 import { istDay } from './datetime';
 import { lifecycleOf } from './status';
 
@@ -49,12 +49,12 @@ export interface LeaderboardEntry {
   events: CommunityEvent[];
   upcoming: CommunityEvent[];
   past: CommunityEvent[];
-  /** Count per role, all five, including the zero-weighted one. */
+  /** Events per role, each under the one credit it counts at. All five roles. */
   roleCounts: Record<EventHostRoleName, number>;
   /** Distinct city slugs. A breadth figure, never a ranking input. */
   cities: string[];
   /**
-   * §20's second public number: the sum of credit weights.
+   * §20's second public number: the sum of credit weights, one credit per event.
    *
    * Rounded to two decimals on the way out. Half-credits sum to values like
    * `2.5`, and floating-point addition of 0.25s produces `0.7500000000000001`
@@ -83,6 +83,8 @@ export interface LeaderboardEntry {
  *   duplicate events   unrepresentable. `(source_id, external_id)` is unique
  *                      and `event_hosts`' primary key is (event, person, role),
  *                      so one event cannot be counted twice for one credit.
+ *                      Several credits for one person on one event are real, and
+ *                      `countedCredits()` counts the event once.
  *   outside India      cannot be in this list. Only events the India filter
  *                      placed confidently reach `published` at all — see
  *                      `src/server/events/india.ts`.
@@ -164,26 +166,24 @@ export function leaderboard(
 
     for (const credit of creditsOf(event)) {
       const entry = entries.get(credit.ambassadorSlug);
+      if (entry && !isScorable(credit)) entry.unscoredCredits += 1;
+    }
+
+    // §18: one event is one event, however many roles the person holds on it.
+    for (const credit of countedCredits(creditsOf(event))) {
+      const entry = entries.get(credit.ambassadorSlug);
       // A credit naming an ambassador who is not in the public record is not
       // an error worth throwing over on a public page — it is what a
       // withdrawn or unpublished ambassador looks like from here.
       if (!entry) continue;
 
       entry.roleCounts[credit.role] += 1;
-
-      if (!isScorable(credit)) {
-        entry.unscoredCredits += 1;
-        continue;
-      }
+      if (!isScorable(credit)) continue;
 
       entry.score += weightOf(credit);
-      // One appearance per event, however many scored roles the person holds
-      // on it. §18: one event is one event.
-      if (!entry.events.includes(event)) {
-        entry.events.push(event);
-        if (lifecycleOf(event, now) === 'past') entry.past.push(event);
-        else entry.upcoming.push(event);
-      }
+      entry.events.push(event);
+      if (lifecycleOf(event, now) === 'past') entry.past.push(event);
+      else entry.upcoming.push(event);
       if (CREDIT_WEIGHTS[credit.role] >= 1) entry.eventsHosted += 1;
 
       const cities = citySets.get(credit.ambassadorSlug) ?? new Set<string>();

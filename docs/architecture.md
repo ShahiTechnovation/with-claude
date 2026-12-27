@@ -490,6 +490,11 @@ tooltip. Weights are a frozen table in `src/lib/credits.ts`:
 speaker credit fell through to a default, and a default is how a weight gets
 assigned by accident.
 
+An event counts **once per person**, at their credit worth the most
+(`countedCredits()`). Somebody a moderator credits as organiser and the feed
+then credits as host has one event worth 1.0, not two credits worth 2.0, and
+their page counts it under "Events hosted" only.
+
 Determinism is a requirement, so: no model, no "importance", no randomness;
 `now` is a parameter rather than read from the clock inside a comparison; and
 the sort is total — score, then events, then upcoming, then name, then slug,
