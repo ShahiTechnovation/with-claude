@@ -24,7 +24,7 @@
  *     of a relationship it could not resolve — a silently broken graph is
  *     worse than no import, because it looks like it worked.
  */
-import { and, eq, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 
 import { curatedCredits } from '../../src/lib/credits';
@@ -315,36 +315,52 @@ export async function importRecords(
   // asset path is written to the owning row's `image_path`, which is an asset
   // reference carrying no alt text and claiming none — see migration 0003. The
   // count below still reports them as lacking a description, because they do.
-  const mediaIdByPath = new Map<string, string>();
   let mediaSkippedForMissingAlt = 0;
+
+  // An event's photographs are managed in the admin, so this only gives an event its first ones.
+  // Once it has any, their order, alt text and consent are the database's: rewriting them from
+  // the record would undo an editor's work.
+  const eventsWithPhotos = new Set(
+    (
+      await db
+        .selectDistinct({ slug: schema.events.slug })
+        .from(schema.eventPhotos)
+        .innerJoin(schema.events, eq(schema.events.id, schema.eventPhotos.eventId))
+    ).map((row) => row.slug),
+  );
 
   // Every attendee accepted the event registration terms, which permit public
   // web use with no end date, so an event photograph carries a recorded
   // permission on the `registration_terms` basis — migration 0017 settled that
-  // and backfilled the rows already in the table. Written here as well, and on
-  // conflict too, because otherwise a re-import or a new event would land rows
-  // at the `false` default and split one photograph set across two consent
-  // states by which code path wrote each row.
+  // and backfilled the rows already in the table. Written here as well, because
+  // otherwise a new event would land rows at the `false` default and split one
+  // photograph set across two consent states by which code path wrote each row.
   for (const event of eventRecords) {
-    for (const photo of event.photos ?? []) {
-      const [row] = await db
-        .insert(schema.media)
-        .values({
+    if (event.coverImage) mediaSkippedForMissingAlt += 1;
+    if (eventsWithPhotos.has(event.slug) || !event.photos?.length) continue;
+    await db
+      .insert(schema.media)
+      .values(
+        event.photos.map((photo) => ({
           path: photo.src,
           alt: photo.alt,
-          kind: 'photo',
+          kind: 'photo' as const,
           consent: true,
           consentBasis: 'registration_terms',
-        })
-        .onConflictDoUpdate({
-          target: schema.media.path,
-          set: { alt: photo.alt, kind: 'photo', consent: true, consentBasis: 'registration_terms' },
-        })
-        .returning({ id: schema.media.id, path: schema.media.path });
-      mediaIdByPath.set(row.path as string, row.id);
-    }
-    if (event.coverImage) mediaSkippedForMissingAlt += 1;
+        })),
+      )
+      .onConflictDoNothing({ target: schema.media.path });
   }
+  const recordPaths = eventRecords.flatMap((event) => (event.photos ?? []).map(({ src }) => src));
+  const mediaIdByPath = new Map(
+    (recordPaths.length
+      ? await db
+          .select({ id: schema.media.id, path: schema.media.path })
+          .from(schema.media)
+          .where(inArray(schema.media.path, recordPaths))
+      : []
+    ).map((row) => [row.path as string, row.id]),
+  );
   for (const city of cityRecords) if (city.image) mediaSkippedForMissingAlt += 1;
   for (const builder of builderRecords) if (builder.image) mediaSkippedForMissingAlt += 1;
   for (const project of projectRecords) if (project.image) mediaSkippedForMissingAlt += 1;
@@ -770,17 +786,19 @@ export async function importRecords(
       (event.outcomes ?? []).map((text, i) => ({ eventId: row.id, position: i, text })),
     );
 
-    await replaceOrdered(
-      db,
-      schema.eventPhotos,
-      schema.eventPhotos.eventId,
-      row.id,
-      (event.photos ?? []).map((photo, i) => ({
-        eventId: row.id,
-        mediaId: resolve(mediaIdByPath, photo.src, `event ${event.slug} photo`),
-        position: i,
-      })),
-    );
+    if (!eventsWithPhotos.has(event.slug)) {
+      await replaceOrdered(
+        db,
+        schema.eventPhotos,
+        schema.eventPhotos.eventId,
+        row.id,
+        (event.photos ?? []).map((photo, i) => ({
+          eventId: row.id,
+          mediaId: resolve(mediaIdByPath, photo.src, `event ${event.slug} photo`),
+          position: i,
+        })),
+      );
+    }
   }
 
   // ── Attendance ───────────────────────────────────────────────────────

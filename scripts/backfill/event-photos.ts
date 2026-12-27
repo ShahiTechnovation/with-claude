@@ -92,8 +92,15 @@
  * correction is arthur's separate issue over every existing row, not a statement
  * smuggled into this one.
  *
- * Nothing reads `media.consent` anywhere in `src` today, so this changes no
- * rendering: it corrects a record.
+ * The site build reads both: `src/data/source-db.ts` shows an event photograph
+ * only when it has consent and a basis.
+ *
+ * ── PHOTOGRAPHS SOMEBODY MANAGES IN THE ADMIN ────────────────────────────
+ *
+ * Once an editor has changed an event's photographs in the admin (alt text,
+ * order, a removal), the database is the only record of them, and this script
+ * leaves that event alone. It adds nothing to it and calls no order wrong. What
+ * the record lists and the event lacks is reported as `leftToAdmin`.
  *
  * Before any of it, every path is checked against the asset registry the
  * reader resolves through — see `assetRegistryKeys`.
@@ -113,6 +120,7 @@ import { events } from '../../src/data/events';
 import { feedEventPhotos } from '../../src/data/feed-event-photos';
 import { PUBLIC_CONTENT_STATUS } from '../../src/data/source-db';
 import type { CommunityEvent, IsoDate } from '../../src/data/types';
+import { eventsManagedInAdmin } from '../../src/server/photos/managed';
 import * as schema from '../../db/schema';
 
 /** Either pooled driver, or PGlite in the tests. Needs real transactions. */
@@ -274,6 +282,12 @@ export interface BackfillPlan {
   /** Photographs not inserted because their event has no row. */
   photosSkippedForMissingEvent: number;
   /**
+   * Photographs the record lists on an event that does not have them, where an
+   * editor manages that event's photographs in the admin. Skipped and reported:
+   * they are added there. See the header.
+   */
+  leftToAdmin: { eventSlug: string; path: string }[];
+  /**
    * Refusals. Either one means the operation would not do what it says, so
    * `apply` declines rather than writing a partial result or letting
    * `ON CONFLICT DO NOTHING` hide the difference.
@@ -291,8 +305,8 @@ export interface BackfillPlan {
    * tombstone, on a published event. Every event counts, not only the ones the
    * record shows photos for, so a room taken out of the record is caught too.
    * A photograph taken down in the admin is not served, so it is not listed.
-   * The single-host filter is not applied, so an event it hides can still
-   * refuse: the safe side.
+   * Consent and the single-host filter are not applied, so a photograph or an
+   * event they hide can still refuse: the safe side.
    */
   staleLiveRows: string[];
   /**
@@ -486,6 +500,9 @@ export async function buildBackfillPlan(
   const eventIdBySlug = new Map(eventRows.map((row) => [row.slug, row.id]));
   const unknownEventSlugs = slugs.filter((slug) => !eventIdBySlug.has(slug));
 
+  const managed = await eventsManagedInAdmin(db);
+  const inAdmin = new Set(eventRows.filter((row) => managed.has(row.id)).map((row) => row.slug));
+
   const mediaRows = await db
     .select({
       id: schema.media.id,
@@ -522,9 +539,11 @@ export async function buildBackfillPlan(
     liveRows.map((row) => [`${row.eventId}:${row.mediaId}`, row.position]),
   );
 
+  // A file only the admin's events show gets no `media` row either: nothing would join to it.
+  const ours = new Set(wanted.filter((p) => !inAdmin.has(p.eventSlug)).map((p) => p.path));
   const mediaInserts: MediaInsert[] = [];
   for (const { path, alt } of paths) {
-    if (mediaByPath.has(path)) continue;
+    if (mediaByPath.has(path) || !ours.has(path)) continue;
     mediaInserts.push({ path, alt, ...measured.get(path)! });
   }
 
@@ -563,6 +582,7 @@ export async function buildBackfillPlan(
   let photosAlreadyPresent = 0;
 
   let photosSkippedForMissingEvent = 0;
+  const leftToAdmin: BackfillPlan['leftToAdmin'] = [];
 
   for (const photo of wanted) {
     if (unresolvable.has(photo.path)) continue; // Already refused; nothing to plan.
@@ -580,8 +600,9 @@ export async function buildBackfillPlan(
       if (livePosition !== undefined) {
         photosAlreadyPresent += 1;
         // Additive only: a plate the record has moved stays where it is. The
-        // reorder is a different operation and belongs to whoever wants it.
-        if (livePosition !== photo.position) {
+        // reorder is a different operation and belongs to whoever wants it. An
+        // order set in the admin is the right one, so it is no drift at all.
+        if (livePosition !== photo.position && !inAdmin.has(photo.eventSlug)) {
           positionDrift.push({
             eventSlug: photo.eventSlug,
             path: photo.path,
@@ -591,6 +612,11 @@ export async function buildBackfillPlan(
         }
         continue;
       }
+    }
+
+    if (inAdmin.has(photo.eventSlug)) {
+      leftToAdmin.push({ eventSlug: photo.eventSlug, path: photo.path });
+      continue;
     }
 
     // The slot this plate wants. If something else holds it, `ON CONFLICT DO
@@ -656,9 +682,10 @@ export async function buildBackfillPlan(
     consentBasisCandidates,
     photoInserts,
     photosAlreadyPresent,
-    mediaAlreadyPresent: paths.length - mediaInserts.length,
+    mediaAlreadyPresent: paths.filter(({ path }) => mediaByPath.has(path)).length,
     unknownEventSlugs,
     photosSkippedForMissingEvent,
+    leftToAdmin,
     positionCollisions,
     unresolvableAssetPaths,
     positionDrift,
@@ -1395,6 +1422,16 @@ export function renderPlan(plan: BackfillPlan): string {
     lines.push('');
   }
 
+  if (plan.leftToAdmin.length) {
+    lines.push(`MANAGED IN THE ADMIN — ${plan.leftToAdmin.length} photograph(s) skipped:`);
+    for (const { eventSlug, path } of plan.leftToAdmin) lines.push(`  ${eventSlug}  ${path}`);
+    lines.push(
+      "  An editor has changed these events' photographs in the admin, so this script adds",
+    );
+    lines.push('  nothing to them. The admin can add photographs once its storage is set up.');
+    lines.push('');
+  }
+
   if (plan.unresolvableAssetPaths.length) {
     lines.push('REFUSING — the asset registry would not resolve these paths:');
     for (const path of plan.unresolvableAssetPaths) lines.push(`  ${path}`);
@@ -1448,6 +1485,8 @@ export function renderPlan(plan: BackfillPlan): string {
     lines.push(
       'DRIFT ONLY — a plain apply would write nothing, and it cannot move the plates above.',
     );
+  else if (plan.leftToAdmin.length)
+    lines.push('NOTHING WRITTEN HERE — the photographs above are for the admin to add.');
   else lines.push('NOTHING TO DO — a plain apply would write nothing.');
   return lines.join('\n');
 }

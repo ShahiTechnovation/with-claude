@@ -134,7 +134,8 @@ npm run db:import    # seed from src/data; idempotent
 
 `db:import` is for local and staging databases. It rewrites events, projects and builders from the
 TypeScript record, so running it against production would undo edits made through the admin,
-Baserow or member accounts.
+Baserow or member accounts. An event's photographs are the exception: it adds them to an event that
+has none, and otherwise leaves them alone.
 
 **The Neon `staging` branch.** Preview deployments, `vercel dev` and `vercel env pull` use `staging`,
 a branch of production, not production itself. It is reset from production after each production
@@ -411,8 +412,9 @@ editors in the admin. `docs/content-authority.md` has the full table, and the pr
 enforces it.
 
 **Media.** Member uploads go to Vercel Blob. `media.consent` records that the person shown allowed
-publication here, and `media.consent_basis` records how: `self_upload` or `registration_terms`. A
-taken-down image (`status = 'deleted'` or a set `deleted_at`) is excluded from every public read.
+publication here, and `media.consent_basis` records how: `self_upload` or `registration_terms`. An
+event photograph is public only with both. A taken-down image (`status = 'deleted'` or a set
+`deleted_at`) is excluded from every public read.
 
 **Isolation.** The admin is a separate application with its own build. It shares `db/` with the
 public site and nothing else: no cookie, no bundle. `tests/admin-isolation.test.ts` checks the
@@ -481,6 +483,8 @@ npm run backfill:photos -- rollback --receipt imports/<file>.json --yes
 - `apply` refuses when the dry run flags a position clash or a path the asset registry wouldn't
   resolve.
 - New rows record `consent = true` with `consent_basis = 'registration_terms'`.
+- It adds nothing to an event whose photographs were changed in the admin, and lists what it
+  skipped.
 - Undo with `rollback --receipt`. It reports what it kept and why, and it never deletes a media row
   that something else has adopted since, such as a cover, logo or avatar.
 

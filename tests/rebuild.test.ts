@@ -1148,9 +1148,10 @@ describe('who may ask for an urgent rebuild', () => {
         // Member-site moderation: hide and remove, by a moderator or an owner.
         'src/server/moderation.ts',
         // The admin: a published record leaving `published`, disabling an
-        // ambassador, and restrict / archive / delete in moderation.
+        // ambassador, removing an event's photo, and restrict / archive / delete in moderation.
         'admin/src/server/publishing.ts',
         'admin/src/server/ambassadors.ts',
+        'admin/src/server/photos.ts',
         'admin/src/pages/api/moderation/content/[type]/[id]/[action].ts',
       ].sort(),
     );
