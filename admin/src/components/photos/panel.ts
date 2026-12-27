@@ -143,12 +143,15 @@ export function mountPhotos(root: HTMLElement): void {
     alt.setAttribute('aria-describedby', `alt-note-${id}`);
     el('alt-note', card).id = `alt-note-${id}`;
     alt.addEventListener('input', () => {
-      typed.set(id, alt.value);
+      if (alt.value === doc.photos.find((photo) => photo.id === id)?.alt) typed.delete(id);
+      else typed.set(id, alt.value);
       newChange();
       altNotes.delete(id);
       renderCard(id);
       renderBar();
     });
+    // The browser scrolls only the caret into view, which can leave the box partly under the bar.
+    alt.addEventListener('focus', () => alt.scrollIntoView({ block: 'nearest' }));
     alt.addEventListener('change', () => void saveAlt(id));
     // Alt text is one line, so Enter saves it.
     alt.addEventListener('keydown', (event) => {
@@ -444,6 +447,7 @@ export function mountPhotos(root: HTMLElement): void {
     if (publishing || blocked) return;
     const consented = consent.checked;
     const failures = orderFailures;
+    const edited = order !== null || doc.photos.some((photo) => tidy(altOf(photo)) !== photo.alt);
     publishing = true;
     renderBar();
     say('Publishing, and telling the website. This can take 20 seconds.', 'info');
@@ -460,7 +464,8 @@ export function mountPhotos(root: HTMLElement): void {
         return;
       }
       if (photoIds.length === 0 && !doc.unpublishedChanges) {
-        say(alreadyCarried(Boolean(doc.event.page)));
+        if (edited) say(alreadyCarried(Boolean(doc.event.page)));
+        else say('Nothing had changed, so nothing was published.', 'info');
         return;
       }
       const next = await api.publish(photoIds, photoIds.length > 0 && consented);
