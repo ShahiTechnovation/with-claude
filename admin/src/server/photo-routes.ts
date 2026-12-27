@@ -58,7 +58,8 @@ export function photoIdsIn(body: PhotoCall['body']): string[] {
   return ids.map((id: string) => id.toLowerCase());
 }
 
-export function photoRoute(run: (call: PhotoCall) => Promise<unknown>): APIRoute {
+/** `status` is what a call that went well answers with. */
+export function photoRoute(run: (call: PhotoCall) => Promise<unknown>, status = 200): APIRoute {
   return async ({ request, params, locals }) => {
     const editor = locals.user;
     if (!editor || (editor.role !== 'admin' && editor.role !== 'editor')) {
@@ -74,7 +75,7 @@ export function photoRoute(run: (call: PhotoCall) => Promise<unknown>): APIRoute
         throw invalidRequest('Event and photo ids must be UUIDs.');
       }
       return answer(
-        200,
+        status,
         await run({
           eventId: eventId.toLowerCase(),
           photoId: photoId?.toLowerCase() ?? '',

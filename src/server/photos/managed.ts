@@ -16,6 +16,7 @@ import * as schema from '../../../db/schema';
 
 /** What the admin's photo screen writes to `audit_log.action` for one photo (`media`). */
 export const PHOTO_ACTIONS = {
+  uploaded: 'photo.uploaded',
   described: 'photo.described',
   published: 'photo.published',
   removed: 'photo.removed',

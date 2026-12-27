@@ -191,6 +191,9 @@ export const submissionStatus = pgEnum('submission_status', [
 
 export const mediaKind = pgEnum('media_kind', ['photo', 'cover', 'portrait', 'logo', 'other']);
 
+/** Which store holds a file: this repository, Vercel Blob or Cloudflare R2. */
+export const mediaStorage = pgEnum('media_storage', ['repo', 'blob', 'r2']);
+
 /** Reviewer capability. Not an auth system — Phase 2 owns that. */
 export const userRole = pgEnum('user_role', ['viewer', 'reviewer', 'editor', 'admin']);
 
@@ -398,19 +401,15 @@ export const organizations = pgTable('organizations', {
 // =========================================================================
 
 /**
- * Metadata for an image that already exists in the repository.
+ * Metadata for an image. The file is in one of three places:
  *
- * Phase 1 does not move a single byte: `path` is the path under `src/assets`
- * that the image registry already resolves, and git stays the store. R2 and
- * contributor uploads are Phase 4, at which point this table gains a bucket
- * key and stops pointing at the repo.
+ *   `path`        this repository, under `src/assets`
+ *   `blobUrl`     the public Blob store: what members upload
+ *   `storageKey`  the private store: event photos uploaded in the admin
  *
  * `alt` is NOT NULL. An image nobody can describe is an image nobody who
  * needs a description can see, and making the column nullable is how that
  * becomes normal.
- *
- * Migration 0023 adds four columns that are not declared here until it has been
- * applied in production: `src/server/photos/columns.ts` says why.
  */
 export const media = pgTable('media', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -433,6 +432,13 @@ export const media = pgTable('media', {
   sizeBytes: integer('size_bytes'),
   /** Path relative to `src/assets`, e.g. `events/vol02-1.jpg`. */
   path: text('path').unique(),
+  /** The store that holds `storageKey`. */
+  storage: mediaStorage('storage'),
+  /**
+   * The file's key in a private store: `events/<event id>/<media id>.jpg`. Written once and never
+   * reused, so a file never changes under its key.
+   */
+  storageKey: text('storage_key'),
   alt: text('alt').notNull(),
   caption: text('caption'),
   credit: text('credit'),
@@ -474,6 +480,11 @@ export const media = pgTable('media', {
    * grant the same thing, and a third will not either.
    */
   consentBasis: text('consent_basis'),
+  /** Who ticked the consent box when an event photo was published, and when. */
+  consentConfirmedBy: uuid('consent_confirmed_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  consentConfirmedAt: timestamp('consent_confirmed_at', { withTimezone: true }),
   status: mediaStatus('status').notNull().default('published'),
   kind: mediaKind('kind').notNull().default('other'),
   width: integer('width'),
@@ -483,7 +494,13 @@ export const media = pgTable('media', {
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
   deletionReason: text('deletion_reason'),
-});
+}, (table) => [
+  uniqueIndex('media_storage_key_unique').on(table.storageKey),
+  check(
+    'media_storage_key_has_store',
+    sql`${table.storageKey} IS NULL OR (${table.storage} IS NOT NULL AND ${table.storage} <> 'repo')`,
+  ),
+]);
 
 // =========================================================================
 // CITIES

@@ -7,6 +7,7 @@
  * Types only, so a browser script can import this file. Every time is ISO 8601 in UTC.
  */
 import type { WebsiteUpdate } from '../../lib/website-update';
+import type { UploadLink } from '../storage';
 
 export interface EventPhotos {
   event: EventRef;
@@ -100,7 +101,13 @@ export interface Website {
   started: boolean;
 }
 
-/** Every answer that is not a 200. Decide on `code`; `error` is a sentence for the editor. */
+/** What `POST …/uploads` answers. The photo joins the event once the upload is confirmed. */
+export interface UploadTicket {
+  photoId: string;
+  upload: UploadLink;
+}
+
+/** Every other answer. Decide on `code`; `error` is a sentence for the editor. */
 export interface PhotoFailure {
   error: string;
   code: PhotoFailureCode;
@@ -119,7 +126,10 @@ export type PhotoFailureCode =
   | 'alt_text_required'
   | 'consent_required'
   | 'nothing_to_publish'
-  | 'not_ready'
   | 'restore_expired'
   | 'removed_by_moderation'
+  | 'uploads_not_set_up'
+  | 'upload_invalid'
+  | 'not_uploaded'
+  | 'file_rejected'
   | 'save_failed';

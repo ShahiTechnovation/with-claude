@@ -4,27 +4,19 @@
  * Every write is driven through its route, because the refusals an editor sees (`code`) and the
  * rebuild a write asks for are the contract the admin screens are built on. What the site would
  * show is read with `loadRecordSet()`, the reader the site build uses, not by reading rows back.
- *
- * The last block runs on a database without migration 0023, which is what production is between
- * the merge and the migration.
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MIGRATIONS_FOLDER } from '../db/migrate';
 import * as schema from '../db/schema';
 import { createTestDatabase, type TestDatabase } from '../db/testing';
 import { loadRecordSet } from '../src/data/source-db';
-import { hasPhotoColumns } from '../src/server/photos/columns';
-import type { EventPhotos } from '../src/server/photos/types';
+import type { EventPhotos, UploadTicket } from '../src/server/photos/types';
+import { memoryStore, type MemoryStore } from './support/memory-store';
+import { picture, type Picture } from './support/tagged-images';
 
-const state = vi.hoisted(() => ({ db: undefined as unknown }));
+const state = vi.hoisted(() => ({ db: undefined as unknown, store: null as unknown }));
 vi.mock('../db/pool', () => ({ pooledDb: () => state.db }));
+vi.mock('../src/server/storage', () => ({ photoStore: () => state.store }));
 
 /** The deploy trigger, recorded. It also writes the state row the real one writes when it is told. */
 const deploys = vi.hoisted(() => ({ calls: [] as unknown[], outcome: undefined as unknown }));
@@ -44,6 +36,8 @@ import { POST as publish } from '../admin/src/pages/api/photos/events/[eventId]/
 import { PATCH as describePhoto } from '../admin/src/pages/api/photos/events/[eventId]/photos/[photoId]/index';
 import { POST as remove } from '../admin/src/pages/api/photos/events/[eventId]/photos/[photoId]/remove';
 import { POST as restore } from '../admin/src/pages/api/photos/events/[eventId]/photos/[photoId]/restore';
+import { POST as startUpload } from '../admin/src/pages/api/photos/events/[eventId]/uploads/index';
+import { POST as confirmUpload } from '../admin/src/pages/api/photos/events/[eventId]/uploads/[photoId]/confirm';
 import { eventPhotos, photoEvents } from '../admin/src/server/photos';
 import { moderationWrite } from '../admin/src/server/moderation';
 
@@ -195,12 +189,13 @@ async function seed(target: TestDatabase): Promise<void> {
 async function reset(): Promise<void> {
   deploys.calls = [];
   deploys.outcome = undefined;
+  state.store = null;
   await db.delete(schema.eventPhotos);
   await db.delete(schema.media);
   await rebuildAskedFor(ago(DAY));
 }
 
-describe('with migration 0023', () => {
+describe('the photo routes', () => {
   beforeAll(async () => seed(await createTestDatabase()), 120_000);
   afterAll(async () => db?.$close());
   beforeEach(reset);
@@ -237,7 +232,7 @@ describe('with migration 0023', () => {
       expect(body).toMatchObject({
         removed: [],
         unpublishedChanges: false,
-        uploads: { ready: false, types: ['image/jpeg', 'image/webp'], maxBytes: 4194304 },
+        uploads: { ready: false, types: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 4194304 },
         previewsExpireAt: null,
       });
       expect(body).not.toHaveProperty('website');
@@ -685,6 +680,203 @@ describe('with migration 0023', () => {
     });
   });
 
+  describe('POST uploads and confirm', () => {
+    let stored: MemoryStore;
+    beforeEach(() => {
+      stored = memoryStore();
+      state.store = stored.store;
+    });
+
+    /** A file as the browser step saves it, and what the screen says about it. */
+    async function aFile(options: Picture = {}) {
+      const bytes = await picture('jpeg', { width: 160, height: 90, ...options });
+      return { bytes, about: { type: 'image/jpeg', size: bytes.length, width: 160, height: 90 } };
+    }
+    const start = async (about: unknown, id = eventId) => {
+      const { status, body } = await call(startUpload, 'POST', { eventId: id }, about);
+      return { status, body: body as UploadTicket & { code?: string } };
+    };
+    const confirm = (photoId: string, id = eventId) =>
+      call(confirmUpload, 'POST', { eventId: id, photoId });
+    /** The three steps of one upload. */
+    async function upload(options: Picture = {}) {
+      const { bytes, about } = await aFile(options);
+      const { body } = await start(about);
+      expect(stored.send(body.upload, bytes)).toBe(200);
+      return { photoId: body.photoId, answer: await confirm(body.photoId) };
+    }
+
+    it('puts a checked photo at the end of the event, staged, with a preview that expires', async () => {
+      await photo('A');
+      const { bytes, about } = await aFile();
+      const started = await start(about);
+      expect(started.status).toBe(201);
+      const { photoId, upload: link } = started.body;
+      expect(link).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'image/jpeg' } });
+      expect(stored.send(link, bytes)).toBe(200);
+      // On no event until it is confirmed.
+      expect(alts((await read()).photos)).toEqual(['A']);
+
+      const { status, body } = await confirm(photoId);
+      expect(status).toBe(200);
+      expect(body.website).toBeNull();
+      expect(body.photos).toHaveLength(2);
+      expect(body.photos[1]).toMatchObject({
+        id: photoId,
+        alt: '',
+        width: 160,
+        height: 90,
+        state: 'staged',
+        consent: null,
+      });
+      expect(body.photos[1].previewUrl).toContain(`events/${eventId}/${photoId}.jpg`);
+      const left = Date.parse(body.previewsExpireAt) - Date.now();
+      expect(left).toBeGreaterThan(4 * MINUTE);
+      expect(left).toBeLessThanOrEqual(5 * MINUTE);
+      expect(body.uploads).toEqual({
+        ready: true,
+        types: ['image/jpeg', 'image/png', 'image/webp'],
+        maxBytes: 4 * 1024 * 1024,
+      });
+      expect(await shownOnSite()).toEqual(['A']);
+      expect(deploys.calls).toEqual([]);
+
+      expect(alts((await confirm(photoId)).body.photos)).toEqual(['A', '']);
+      expect((await auditOf(photoId)).map((entry) => entry.action)).toEqual(['photo.uploaded']);
+    });
+
+    it('goes to the site like any other photo once it is described and published', async () => {
+      const { photoId } = await upload();
+      await call(describePhoto, 'PATCH', { eventId, photoId }, { alt: 'The room' });
+      const { body } = await call(
+        publish,
+        'POST',
+        { eventId },
+        { photoIds: [photoId], consentConfirmed: true },
+      );
+      expect(body.photos[0]).toMatchObject({
+        state: 'waiting',
+        consent: { basis: 'registration_terms', confirmedBy: EDITOR.email },
+      });
+      const { events } = await loadRecordSet(db as never);
+      expect(events.find((event) => event.id === eventId)?.photos).toEqual([
+        { src: `stored/events/${eventId}/${photoId}.jpg`, alt: 'The room' },
+      ]);
+    });
+
+    it('keeps a removed photo in its place when the next one arrives', async () => {
+      const gone = await photo('Removed');
+      await call(remove, 'POST', { eventId, photoId: gone });
+      const { photoId } = await upload();
+      const { body } = await call(restore, 'POST', { eventId, photoId: gone });
+      expect(body.photos.map(({ id }: { id: string }) => id)).toEqual([gone, photoId]);
+    });
+
+    it.each([
+      ['still says where it was taken', { exif: true }, {}],
+      ['is not the size announced', {}, { size: 10 }],
+      ['is not the type announced', {}, { type: 'image/webp' }],
+    ])('deletes a file that %s, and its row', async (_, options, lie) => {
+      const { bytes, about } = await aFile(options);
+      const { body } = await start({ ...about, ...lie });
+      // Straight into the store: a real one refuses the last two before they arrive.
+      const [{ storageKey }] = await db
+        .select()
+        .from(schema.media)
+        .where(eq(schema.media.id, body.photoId));
+      stored.files.set(storageKey!, bytes);
+
+      expect(await confirm(body.photoId)).toMatchObject({
+        status: 422,
+        body: { code: 'file_rejected' },
+      });
+      expect(stored.files.size).toBe(0);
+      expect(await db.select().from(schema.media)).toEqual([]);
+      expect(await confirm(body.photoId)).toMatchObject({
+        status: 404,
+        body: { code: 'photo_not_found' },
+      });
+    });
+
+    it('waits for a file that has not arrived', async () => {
+      const { bytes, about } = await aFile();
+      const { body } = await start(about);
+      expect(await confirm(body.photoId)).toMatchObject({
+        status: 409,
+        body: { code: 'not_uploaded' },
+      });
+      stored.send(body.upload, bytes);
+      expect((await confirm(body.photoId)).status).toBe(200);
+    });
+
+    it('confirms an upload only on the event it was for', async () => {
+      const { bytes, about } = await aFile();
+      const { body } = await start(about);
+      stored.send(body.upload, bytes);
+      expect(await confirm(body.photoId, otherEventId)).toMatchObject({
+        status: 404,
+        body: { code: 'photo_not_found' },
+      });
+      expect(stored.files.size).toBe(1);
+    });
+
+    it('takes a JPEG, PNG or WebP of up to 4 MB and 1,600 px, and nothing else', async () => {
+      const { about } = await aFile();
+      for (const wrong of [
+        { type: 'image/gif' },
+        { type: 'image/svg+xml' },
+        { size: 4 * 1024 * 1024 + 1 },
+        { size: 0 },
+        { size: 1.5 },
+        { width: 1601 },
+        { height: 1601 },
+      ]) {
+        const answer = await start({ ...about, ...wrong });
+        expect(answer, JSON.stringify(wrong)).toMatchObject({
+          status: 422,
+          body: { code: 'upload_invalid' },
+        });
+      }
+      expect(await start({ type: 'image/jpeg' })).toMatchObject({
+        status: 400,
+        body: { code: 'invalid_request' },
+      });
+      expect(await start(about, crypto.randomUUID())).toMatchObject({
+        status: 404,
+        body: { code: 'event_not_found' },
+      });
+      expect(await db.select().from(schema.media)).toEqual([]);
+    });
+
+    it('is switched off without the storage settings, and nothing else is', async () => {
+      const id = await photo('A');
+      state.store = null;
+      const { about } = await aFile();
+      expect((await read()).uploads.ready).toBe(false);
+      for (const answer of [await start(about), await confirm(id)]) {
+        expect(answer).toMatchObject({ status: 503, body: { code: 'uploads_not_set_up' } });
+      }
+      const edited = await call(describePhoto, 'PATCH', { eventId, photoId: id }, { alt: 'B' });
+      expect(edited.status).toBe(200);
+    });
+
+    it('still answers when the store cannot make a preview', async () => {
+      const { photoId } = await upload();
+      stored.state.down = true;
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { status, body } = await call(
+        describePhoto,
+        'PATCH',
+        { eventId, photoId },
+        { alt: 'Saved' },
+      );
+      log.mockRestore();
+      expect(status).toBe(200);
+      expect(body.photos[0]).toMatchObject({ alt: 'Saved', previewUrl: null });
+      expect(body.previewsExpireAt).toBeNull();
+    });
+  });
+
   describe('who may call', () => {
     it('turns away a signed-out caller, another role and another origin', async () => {
       const id = await photo('Safe');
@@ -758,57 +950,5 @@ describe('with migration 0023', () => {
       ['zz-photos-not-shown', false, { published: 0, staged: 0, removed: 0 }],
       ['zz-photos-shown', true, { published: 1, staged: 1, removed: 1 }],
     ]);
-  });
-});
-
-/** Between the merge and the migration. Only publishing a new photo needs the new columns. */
-describe('without migration 0023', () => {
-  let folder: string;
-
-  beforeAll(async () => {
-    folder = mkdtempSync(join(tmpdir(), 'migrations-to-0022-'));
-    mkdirSync(join(folder, 'meta'));
-    const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'));
-    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 23);
-    writeFileSync(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
-    for (const { tag } of journal.entries) {
-      copyFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), join(folder, `${tag}.sql`));
-    }
-    const client = new PGlite();
-    const base = drizzle(client, { schema });
-    await migrate(base, { migrationsFolder: folder });
-    await seed(Object.assign(base, { $close: () => client.close() }) as TestDatabase);
-  }, 120_000);
-  afterAll(async () => {
-    await db?.$close();
-    rmSync(folder, { recursive: true, force: true });
-  });
-  beforeEach(reset);
-
-  it('really is that database', async () => {
-    const [{ ready }] = await db.select({ ready: hasPhotoColumns }).from(schema.events).limit(1);
-    expect(ready).toBe(false);
-  });
-
-  it('reads, edits, reorders, removes and restores', async () => {
-    const [a, b] = [await photo('A'), await photo('B')];
-    expect((await call(GET, 'GET', { eventId })).status).toBe(200);
-    const edited = await call(describePhoto, 'PATCH', { eventId, photoId: a }, { alt: 'A2' });
-    expect(edited.status).toBe(200);
-    expect((await call(order, 'PUT', { eventId }, { photoIds: [b, a] })).status).toBe(200);
-    expect((await call(publish, 'POST', { eventId }, { photoIds: [] })).status).toBe(200);
-    expect((await call(remove, 'POST', { eventId, photoId: b })).status).toBe(200);
-    expect((await call(restore, 'POST', { eventId, photoId: b })).status).toBe(200);
-    expect(await shownOnSite()).toEqual(['B', 'A2']);
-    expect(await photoEvents()).toHaveLength(2);
-  });
-
-  it('says it is not ready to publish a new photo, and publishes nothing', async () => {
-    const id = await stagedPhoto('New');
-    expect(
-      await call(publish, 'POST', { eventId }, { photoIds: [id], consentConfirmed: true }),
-    ).toMatchObject({ status: 503, body: { code: 'not_ready' } });
-    expect((await read()).photos[0].state).toBe('staged');
-    expect(deploys.calls).toEqual([]);
   });
 });
