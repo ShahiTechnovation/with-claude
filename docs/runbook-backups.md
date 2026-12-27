@@ -14,6 +14,7 @@ whoever has to restore.
 | Encryption     | To every public key in `db/backup/recipients.ts` (X25519, HKDF-SHA256, AES-256-GCM, Node's own crypto). The private keys are offline; nothing on Vercel or in the repository can decrypt a backup                                             |
 | Retention      | After each successful upload: the newest backup of each of the last 30 days, the newest of each of the last 12 weeks (Monday–Sunday, UTC), and the newest 7 whatever their dates. About 42 files. A failed night deletes nothing              |
 | Answers        | 200 stored; 207 stored but pruning failed or was left for the next night; 500 failed (nothing deleted); 503 `CRON_SECRET` or a backup key is missing; 401 wrong bearer                                                                        |
+| Did it work?   | `GET /api/health/` with the cron bearer reports the last stored backup (time, size, tables, rows) and any failure since. It reads the database, not Blob. A night without a backup is emailed to `NIGHTLY_ALERT_EMAIL` in the morning         |
 
 **Left out on purpose.** `sessions` holds staff session cookies in clear and every session ends
 within 12 hours; staff sign in again after a restore. `verifications` holds magic links that live

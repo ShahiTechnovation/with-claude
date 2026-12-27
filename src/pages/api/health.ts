@@ -32,6 +32,11 @@
  * weeks ago looks exactly like a quiet community until someone checks
  * `lastSyncedAt`.
  *
+ * `backup` is the row the nightly backup writes: the last one stored (time,
+ * size, tables, rows) and, if a later one failed, when and at which step. It
+ * is read from the database and never from Vercel Blob, where every list
+ * counts against a small monthly limit that uploads and backups share.
+ *
  * `migrations` is the third: which migration the database has applied last,
  * and how many this deployment's journal has that the database does not. A
  * pending count above zero means this deployment's code is ahead of the
@@ -57,6 +62,7 @@ import { privyConfig } from '@/server/auth/privy';
 import { baserowSettings } from '@/server/integrations/baserow/config';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
 import { json } from '@/server/http/guard';
+import { alertRecipient, backupState } from '@/server/nightly';
 
 export const prerender = false;
 
@@ -115,6 +121,8 @@ export const GET: APIRoute = async ({ request }) => {
     /** Without it a build leaves out every event photo uploaded in the admin. */
     photoStorage: photoStore() !== null,
     resend: Boolean(process.env.RESEND_API_KEY?.trim()),
+    /** `NIGHTLY_ALERT_EMAIL` holds one address, so a bad night can be reported. */
+    nightlyAlert: alertRecipient() !== null,
     cron: Boolean(process.env.CRON_SECRET?.trim()),
     lumaApi: Boolean(process.env.LUMA_API_KEY?.trim()),
     lumaWebhook: Boolean(process.env.LUMA_WEBHOOK_SECRET?.trim()),
@@ -125,6 +133,7 @@ export const GET: APIRoute = async ({ request }) => {
   let database: { reachable: boolean; latencyMs?: number } = { reachable: false };
   let sources: Awaited<ReturnType<typeof sourceHealth>> = [];
   let migrations: Awaited<ReturnType<typeof migrationState>> | null = null;
+  let backup: Awaited<ReturnType<typeof backupState>> = null;
 
   try {
     const db = pooledDb();
@@ -132,6 +141,7 @@ export const GET: APIRoute = async ({ request }) => {
     await db.execute(sql`select 1`);
     database = { reachable: true, latencyMs: Date.now() - started };
     sources = await sourceHealth(db);
+    backup = await backupState(db);
     migrations = await migrationState(db).catch(() => null);
   } catch {
     // The reason is deliberately dropped. A driver error can name a host, a
@@ -150,6 +160,7 @@ export const GET: APIRoute = async ({ request }) => {
       configured,
       database,
       migrations,
+      backup,
       events: {
         mode: mode.mode,
         // Never true. §56.

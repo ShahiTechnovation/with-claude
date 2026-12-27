@@ -174,6 +174,7 @@ describe("the public site does not share the admin's authentication", () => {
         'src/pages/api/cron/baserow-reconcile.ts',
         'src/pages/api/cron/db-backup.ts',
         'src/pages/api/cron/events-sync.ts',
+        'src/pages/api/cron/nightly-check.ts',
         'src/pages/api/cron/rebuild.ts',
         'src/pages/api/health.ts',
         'src/pages/api/integrations/baserow/webhook.ts',
