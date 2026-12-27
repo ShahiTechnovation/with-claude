@@ -1,24 +1,26 @@
 /**
  * Upload one image and get back the MEDIA ID the server recorded for it.
  *
- *   1. client checks (type, size) for fast feedback — the server re-checks
- *   2. `upload()` — the browser sends the file straight to Vercel Blob, after
+ *   1. client checks (type, size) for fast feedback
+ *   2. `resaveImage()` — the picture is saved again without anything the file says
+ *      about where, when and with what it was taken. Only that copy is uploaded
+ *   3. `upload()` — the browser sends the copy straight to Vercel Blob, after
  *      `/api/media/upload/` authorised this member for this purpose and path
- *   3. `/api/media/confirm/` — the server reads the object's real metadata
- *      with `head()` and records the media row
+ *   4. `/api/media/confirm/` — the server reads the stored file, refuses it if it is
+ *      not such a copy, and records the media row
  *
  * The editors then send the media id (`coverMediaId` / `avatarMediaId`),
  * never a URL — that is what stops a cover from being an arbitrary link.
  */
 import { upload } from '@vercel/blob/client';
+import { resaveImage, UnreadableImageError } from '@/lib/resave-image';
 import type { AccountApi } from './account-context';
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
-/**
- * The editors' `accept` and hint. tests/member-editors.test.ts checks that the hint names every
- * type above and that the list matches the server's (`ALLOWED_COVER_TYPES` in covers.ts).
- */
+/** Not offered, because only Safari can open it. Tried all the same when a member picks one. */
+const HEIC = /\.hei[cf]$/i;
+/** The editors' `accept` and hint. tests/member-editors.test.ts checks that they agree. */
 export const IMAGE_ACCEPT = IMAGE_TYPES.join(',');
 export const IMAGE_HINT = 'JPEG, PNG, WebP, GIF, AVIF · up to 5 MB';
 
@@ -28,12 +30,25 @@ export type UploadTarget =
 
 export class UploadProblem extends Error {}
 
-function safeFileName(name: string): string {
+/** The picked file's name, with the ending of the type the copy was saved as. */
+function safeFileName(name: string, type: string): string {
   const cleaned = name
     .toLowerCase()
+    .replace(/\.[a-z0-9]+$/, '')
     .replace(/[^a-z0-9.]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return (cleaned || 'image').slice(-60);
+  return `${(cleaned || 'image').slice(-56)}.${type === 'image/png' ? 'png' : 'jpg'}`;
+}
+
+async function resave(file: File): Promise<Blob> {
+  try {
+    return (await resaveImage(file, MAX_IMAGE_BYTES)).blob;
+  } catch (error) {
+    if (!(error instanceof UnreadableImageError)) throw error;
+    throw new UploadProblem(
+      'This browser could not open that image. Save it as a JPEG and try again.',
+    );
+  }
 }
 
 export async function uploadImage(
@@ -41,12 +56,13 @@ export async function uploadImage(
   file: File,
   target: UploadTarget,
 ): Promise<{ mediaId: string; url: string }> {
-  if (!IMAGE_TYPES.includes(file.type)) {
+  if (!IMAGE_TYPES.includes(file.type) && !HEIC.test(file.name)) {
     throw new UploadProblem('Choose a JPEG, PNG, WebP, GIF or AVIF image.');
   }
   if (file.size > MAX_IMAGE_BYTES) {
     throw new UploadProblem('That image is larger than 5 MB.');
   }
+  const copy = await resave(file);
 
   const prefix = target.purpose === 'cover' ? `projects/${target.projectId}/` : target.prefix;
   const clientPayload =
@@ -56,8 +72,9 @@ export async function uploadImage(
 
   let url: string;
   try {
-    const blob = await upload(`${prefix}${safeFileName(file.name)}`, file, {
+    const blob = await upload(`${prefix}${safeFileName(file.name, copy.type)}`, copy, {
       access: 'public',
+      contentType: copy.type,
       handleUploadUrl: '/api/media/upload/',
       clientPayload: JSON.stringify(clientPayload),
       headers: await account.authHeaders(),

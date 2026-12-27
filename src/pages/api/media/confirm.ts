@@ -9,26 +9,24 @@
  *      the project, or their own portrait)
  *   2. checks the URL is a Blob object under the prefix that authorisation
  *      covers — `projects/<id>/` or `avatars/<memberId>/`
- *   3. asks Blob for the object's real metadata with `head()` — the size and
- *      type recorded are Blob's, never the browser's
- *   4. records the media row, idempotently with the callback
+ *   3. reads the stored file and checks it: a JPEG, PNG or WebP, within the size
+ *      cap, carrying nothing but the picture (no EXIF, XMP or IPTC). A file that
+ *      fails is deleted. The size and type recorded are the file's own, never
+ *      what the browser said
+ *   4. records the media row
+ *
+ * 2 to 4 are `acceptUpload()`, shared with the callback. When the callback got
+ * there first, the row exists and nothing is read again.
  *
  * The response is the media id the editor then sends as `coverMediaId` or
  * `avatarMediaId`. Nothing becomes public here.
  */
 import type { APIRoute } from 'astro';
-import { head } from '@vercel/blob';
 import { z } from 'zod';
 import { pooledDb } from '../../../../db/pool';
 import { guardMutation, json } from '@/server/http/guard';
 import { memberCan } from '@/server/projects/lifecycle';
-import {
-  avatarPathPrefix,
-  coverPathPrefix,
-  isBlobUrlUnder,
-  recordAvatarUpload,
-  recordCoverUpload,
-} from '@/server/media/covers';
+import { acceptUpload } from '@/server/media/accept-upload';
 
 export const prerender = false;
 
@@ -56,32 +54,17 @@ export const POST: APIRoute = async ({ request }) => {
   if (!guard.ok) return guard.response;
   const { member, body } = guard;
 
-  const prefix =
-    body.purpose === 'avatar' ? avatarPathPrefix(member.id) : coverPathPrefix(body.projectId);
-  if (body.purpose === 'cover' && !(await memberCan(member.id, body.projectId, 'upload_media', db))) {
+  const projectId = body.purpose === 'cover' ? body.projectId : null;
+  if (projectId && !(await memberCan(member.id, projectId, 'upload_media', db))) {
     return json({ error: 'Project not found.' }, 404);
   }
-  if (!isBlobUrlUnder(body.url, prefix)) {
-    return json({ error: 'That upload is not one this account was allowed to make.' }, 422);
-  }
 
-  let facts;
-  try {
-    const meta = await head(body.url);
-    facts = { url: meta.url, pathname: meta.pathname, contentType: meta.contentType, size: meta.size };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    if (message.includes('token') || message.includes('BLOB_READ_WRITE_TOKEN')) {
-      return json({ error: 'Image uploads are temporarily unavailable.' }, 503);
-    }
-    return json({ error: 'That upload could not be found.' }, 404);
-  }
-
-  const result =
-    body.purpose === 'avatar'
-      ? await recordAvatarUpload(db, { memberId: member.id, alt: body.alt, facts })
-      : await recordCoverUpload(db, { memberId: member.id, projectId: body.projectId, alt: body.alt, facts });
-
+  const result = await acceptUpload(db, {
+    memberId: member.id,
+    projectId,
+    alt: body.alt,
+    url: body.url,
+  });
   if (!result.ok) return json({ error: result.error }, result.status);
   return json({ mediaId: result.mediaId, url: result.url }, 200);
 };
