@@ -6,12 +6,19 @@
  * in, and `beforeEach` puts the rows back. The repository side is always the
  * committed journal, so a new migration needs no change here.
  */
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { PGlite } from '@electric-sql/pglite';
+import type { Client } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MIGRATIONS_FOLDER } from '../db/migrate';
 import {
+  clientFor,
   readAppliedMigrations,
   redact,
   repositoryMigrations,
@@ -169,6 +176,44 @@ describe('npm run db:status', () => {
     expect(redact(`connect to ${URL_WITH_SECRETS} failed`, URL_WITH_SECRETS)).toBe(
       'connect to [redacted] failed',
     );
+  });
+});
+
+/**
+ * With Neon's own driver, sent to a server on this machine. A stand-in for the
+ * driver would pass either way: what matters here is how the driver behaves
+ * once its connection has failed.
+ */
+describe('when the connection to Neon fails', () => {
+  const handshake = (request: IncomingMessage) =>
+    [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${createHash('sha1')
+        .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest('base64')}`,
+      '\r\n',
+    ].join('\r\n');
+
+  it.each<[string, (request: IncomingMessage, socket: Duplex) => void]>([
+    ['never opens', (_request, socket) => socket.destroy()],
+    ['opens and then drops', (request, socket) => socket.end(handshake(request))],
+  ])('prints the error and exits 2 when it %s', async (_name, answer) => {
+    const server = createServer().on('upgrade', answer).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { code, output } = await runStatus(URL_WITH_SECRETS, (url) => {
+        const neon = clientFor(url) as Client;
+        neon.neonConfig.wsProxy = () => `127.0.0.1:${(server.address() as AddressInfo).port}`;
+        neon.neonConfig.useSecureWebSocket = false;
+        return neon;
+      });
+      expect(code).toBe(2);
+      expect(output).toMatch(/^db:status could not read ep-quiet-sky-123\S+: \S/);
+    } finally {
+      server.close();
+    }
   });
 });
 

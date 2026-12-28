@@ -76,6 +76,23 @@ export function weightOf(credit: EventHostCredit): number {
 }
 
 /**
+ * The one credit an event counts at for each person on it.
+ *
+ * Somebody can hold several: a moderator credits the organiser, then the feed
+ * credits the same person as host. It is still one event, so it counts once, at
+ * the credit worth the most. Between equals the role `sortCredits()` puts first
+ * is taken, which is host before organiser.
+ */
+export function countedCredits(credits: EventHostCredit[]): EventHostCredit[] {
+  const counted = new Map<string, EventHostCredit>();
+  for (const credit of sortCredits(credits)) {
+    const held = counted.get(credit.ambassadorSlug);
+    if (!held || weightOf(credit) > weightOf(held)) counted.set(credit.ambassadorSlug, credit);
+  }
+  return [...counted.values()];
+}
+
+/**
  * The credits implied by a curated event's authored host.
  *
  * ── WHY THIS EXISTS IN EXACTLY ONE PLACE ─────────────────────────────────

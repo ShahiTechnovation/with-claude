@@ -15,7 +15,7 @@
  *   urgent    a staff takedown. Always calls the hook.
  *   nightly   the 22:30 UTC cron. Always calls the hook.
  *   normal    everything else. Skipped when
- *               · a call was made in the last 30 seconds: that build has not
+ *               · a call was made in the last 5 seconds: that build has not
  *                 read the database yet, so it will carry this change too;
  *               · an urgent call was made in the last 10 minutes: Vercel
  *                 documents that a second call for the same commit cancels
@@ -43,7 +43,7 @@
  * One row in `integration_state` (key `site.rebuild`), so no migration. A call
  * claims its turn in ONE statement (an upsert whose WHERE is the rules
  * above), so two requests arriving together cannot both pass. The claim is
- * made before the hook is called. A call the hook refuses gives back the 30
+ * made before the hook is called. A call the hook refuses gives back the 5
  * seconds and the 10 minutes it claimed, so the next request tries again; it
  * still counts toward the day's 20 and the member's 5, which count calls
  * made, not builds that started. A takedown whose call fails gives back only
@@ -54,7 +54,7 @@
  * seconds it had before, the one call measured that day (the nightly cron,
  * run by hand) was reported as unreachable, though its build started. A
  * takedown reported that way tells the moderator the website could not be
- * told, and gives back the 30 seconds and the hold it claimed. A member's
+ * told, and gives back the window and the hold it claimed. A member's
  * publish and a moderator's hide wait on this call, so they take as long as
  * the hook does, and a hook that never answers holds them for the 20 seconds
  * and no longer.
@@ -112,8 +112,12 @@ type AnyDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /** The `integration_state` row. */
 export const REBUILD_STATE_KEY = 'site.rebuild';
-/** A build takes longer than this to reach the prebuild, so a call this recent has not read the database yet. */
-export const RECENT_CALL_MS = 30_000;
+/**
+ * A build takes longer than this to start reading the database, so a change saved this soon after
+ * the call is in it. In the 53 production builds of 14 to 27 Dec 2026 the earliest read began 7.7
+ * seconds after Vercel created the build, usually about 10, and the call comes before that.
+ */
+export const RECENT_CALL_MS = 5_000;
 /** How long a takedown's build is left alone. */
 export const URGENT_HOLD_MS = 10 * 60_000;
 /** Normal calls in one IST day. To be tuned after the first week of use. */
