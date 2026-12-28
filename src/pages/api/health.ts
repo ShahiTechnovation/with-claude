@@ -57,6 +57,7 @@ import {
 import { pooledDb, type PooledDatabase } from '../../../db/pool';
 import { ingestionMode } from '@/server/events/registry';
 import { sourceHealth } from '@/server/events/sync';
+import { photoStore } from '@/server/storage';
 import { privyConfig } from '@/server/auth/privy';
 import { baserowSettings } from '@/server/integrations/baserow/config';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
@@ -117,6 +118,8 @@ export const GET: APIRoute = async ({ request }) => {
      * only the store id, so they correctly read false.
      */
     blob: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
+    /** Without it a build leaves out every event photo uploaded in the admin. */
+    photoStorage: photoStore() !== null,
     resend: Boolean(process.env.RESEND_API_KEY?.trim()),
     /** `NIGHTLY_ALERT_EMAIL` holds one address, so a bad night can be reported. */
     nightlyAlert: alertRecipient() !== null,

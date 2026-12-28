@@ -17,12 +17,17 @@
  *
  * 200 is a stored backup. 207 is a stored backup whose old-backup pruning
  * failed or was left for the next night.
+ *
+ * Then it deletes the files of event photos removed more than 30 days ago
+ * (`src/server/photos/purge.ts`): after the backup, and only when it succeeded.
+ * A failure there is logged and answered as 207 too, and the next night tries again.
  */
 import type { APIRoute } from 'astro';
 import { pooledDb } from '../../../../db/pool';
 import { BACKUP_RECIPIENTS } from '../../../../db/backup/recipients';
-import { runNightlyBackup, vercelBlobStore } from '@/server/backup';
+import { RETENTION_CUTOFF_MS, runNightlyBackup, vercelBlobStore } from '@/server/backup';
 import { secretMatches } from '@/server/integrations/baserow/webhook';
+import { purgeStoredPhotos } from '@/server/photos/purge';
 
 export const prerender = false;
 
@@ -31,6 +36,17 @@ function json(body: unknown, status: number): Response {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
+}
+
+/** Never throws: the backup is stored, and that is what this job is for. */
+async function purge(elapsedMs: number): Promise<{ deleted: number } | 'time' | 'failed'> {
+  if (elapsedMs > RETENTION_CUTOFF_MS) return 'time';
+  try {
+    return { deleted: await purgeStoredPhotos(pooledDb()) };
+  } catch (error) {
+    console.error('[cron/db-backup] The backup is stored, but deleting photo files failed.', error);
+    return 'failed';
+  }
 }
 
 async function run(request: Request): Promise<Response> {
@@ -56,11 +72,14 @@ async function run(request: Request): Promise<Response> {
       recipients: BACKUP_RECIPIENTS,
       commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     });
+    const photos = await purge(result.elapsedMs);
     console.log(
       `[cron/db-backup] Stored ${result.createdAt}: ${result.tables} tables, ${result.rows} rows, ` +
-        `${result.bytes} bytes in ${result.elapsedMs} ms. Retention: ${JSON.stringify(result.retention)}.`,
+        `${result.bytes} bytes in ${result.elapsedMs} ms. Retention: ${JSON.stringify(result.retention)}. ` +
+        `Photo files: ${JSON.stringify(photos)}.`,
     );
-    return json({ ok: true, ...result }, 'kept' in result.retention ? 200 : 207);
+    const done = 'kept' in result.retention && typeof photos === 'object';
+    return json({ ok: true, ...result, photos }, done ? 200 : 207);
   } catch (error) {
     console.error('[cron/db-backup] Backup failed. No old backup was deleted.', error);
     return json({ ok: false, error: 'Backup failed.' }, 500);

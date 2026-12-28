@@ -3,8 +3,9 @@
  *
  * `npm run prebuild`, which `npm run build` runs first.
  *
- *     DATA_SOURCE=ts   does nothing at all, and says so
- *     DATA_SOURCE=db   SELECTs the public record and writes .astro/dataset.json
+ *     DATA_SOURCE=ts   reads nothing, and says so
+ *     DATA_SOURCE=db   SELECTs the public record and writes .astro/dataset.json,
+ *                      then downloads the event photos uploaded in the admin
  *
  * This is the only place in the entire public pipeline that opens a database
  * connection. By the time `astro build` starts there is no connection, no
@@ -15,7 +16,8 @@
  * Two sections are written: the record set (`loadRecordSet`) and the directory
  * (`loadDirectory`, below), which is what the project and builder pages are
  * built from. A read that fails stops here with a non-zero exit, so the build
- * fails and the deployment that is live stays live.
+ * fails and the deployment that is live stays live. A photo that cannot be
+ * downloaded does not: the pages leave it out (`src/server/photos/stored-files.ts`).
  *
  * `npm run dev` runs this first as well (`predev`), so localhost shows the
  * database's content with `DATA_SOURCE=db`. A change shows after a restart.
@@ -63,6 +65,7 @@ import {
   type Snapshot,
 } from '../src/data/dataset';
 import { getPublicBuilderBySlug, isPublicBuilder } from '../src/server/directory';
+import { fetchStoredPhotos } from '../src/server/photos/stored-files';
 import {
   allPublicProjectCards,
   getProjectDetail,
@@ -216,6 +219,8 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
     console.log(
       '[prebuild] DATA_SOURCE=ts — building from the TypeScript record. No database read.',
     );
+    // It lists no uploaded photo, so this only clears what an earlier build left.
+    await fetchStoredPhotos({ events: [] });
     return { source, written: false };
   }
 
@@ -236,6 +241,7 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
     mkdirSync(dirname(SNAPSHOT_PATH), { recursive: true });
     const json = JSON.stringify(snapshot);
     writeFileSync(SNAPSHOT_PATH, json, 'utf8');
+    const photos = await fetchStoredPhotos(recordSet);
 
     const counts = Object.fromEntries(
       Object.entries(recordSet).map(([key, value]) => [key, (value as unknown[]).length]),
@@ -248,7 +254,8 @@ export async function takeSnapshot(): Promise<SnapshotResult> {
           .join(', ') +
         `; ${Object.keys(directory.projects).length} project pages, ` +
         `${Object.keys(directory.builders).length} builder pages; ` +
-        `${Math.round(Buffer.byteLength(json) / 1024)} KB.`,
+        `${Math.round(Buffer.byteLength(json) / 1024)} KB; ` +
+        `${photos.ready} uploaded photos, ${photos.missing.length} left out.`,
     );
 
     return { source, written: true, path: SNAPSHOT_PATH, counts };

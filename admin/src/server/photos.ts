@@ -31,12 +31,6 @@ import { pooledDb } from '../../../db/pool';
 import * as schema from '../../../db/schema';
 import { hostedByAniketSahu } from '../../../src/data/host-filter';
 import type { CommunityEvent } from '../../../src/data/types';
-import {
-  consentConfirmedAt,
-  consentConfirmedBy,
-  consentRecord,
-  hasPhotoColumns,
-} from '../../../src/server/photos/columns';
 import { PHOTO_ACTIONS, PHOTOS_REORDERED } from '../../../src/server/photos/managed';
 import type {
   EventPhotos,
@@ -52,11 +46,12 @@ import {
   websiteUpdate,
   type RebuildState,
 } from '../../../src/server/rebuild';
+import { photoStore } from '../../../src/server/storage';
 import { UUID } from './moderation';
 import { triggerDeploy, type DeployOutcome } from './publishing';
 
-type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
-type Editor = { id: string; email: string };
+export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
+export type Editor = { id: string; email: string };
 
 const PUBLIC_SITE = process.env.PUBLIC_SITE_URL ?? 'https://www.withclaude.in';
 
@@ -64,6 +59,11 @@ const PUBLIC_SITE = process.env.PUBLIC_SITE_URL ?? 'https://www.withclaude.in';
 const CONSENT_BASIS = 'registration_terms';
 const ALT_MAX = 300;
 const REASON_MAX = 500;
+/** What the browser step saves, and the extension each is stored under. */
+export const UPLOAD_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+/** How long the previews of stored photos keep working. */
+const PREVIEW_MS = 5 * 60_000;
 const RESTORE_MS = 30 * 24 * 60 * 60_000;
 /** From asking for a rebuild to the site showing it. It took about 2 minutes on 1 Dec 2026. */
 const BUILD_MS = 3 * 60_000;
@@ -98,9 +98,25 @@ const repositoryPhotos = import.meta.glob<string>(
   { eager: true, query: '?url', import: 'default' },
 );
 
-/** `path` is `media.path`, relative to `src/assets`. */
-const previewOf = (path: string | null): string | null =>
-  (path && repositoryPhotos[`../../../src/assets/${path}`]) || null;
+/** An address for each photo, by id, and when the ones of stored photos stop working. */
+async function previewsOf(rows: PhotoRow[], now: Date) {
+  const store = photoStore();
+  const expiresAt = new Date(now.getTime() + PREVIEW_MS);
+  const urls = new Map<string, string | null>();
+  let expire = false;
+  for (const { id, path, storage, storageKey } of rows) {
+    if (path) urls.set(id, repositoryPhotos[`../../../src/assets/${path}`] ?? null);
+    if (!storageKey || storage !== store?.name) continue;
+    try {
+      urls.set(id, await store.viewLink(storageKey, expiresAt));
+      expire = true;
+    } catch (error) {
+      // The page still works without the picture, and a write that is already saved must not fail.
+      console.error(`[photos] no preview for ${id}`, error);
+    }
+  }
+  return { of: (id: string) => urls.get(id) ?? null, expiresAt: expire ? expiresAt : null };
+}
 
 type Media = typeof schema.media.$inferSelect;
 
@@ -124,6 +140,8 @@ async function photoRows(db: Db, eventId: string, lock = false) {
       id: schema.media.id,
       position: schema.eventPhotos.position,
       path: schema.media.path,
+      storage: schema.media.storage,
+      storageKey: schema.media.storageKey,
       alt: schema.media.alt,
       width: schema.media.width,
       height: schema.media.height,
@@ -131,14 +149,14 @@ async function photoRows(db: Db, eventId: string, lock = false) {
       consent: schema.media.consent,
       consentBasis: schema.media.consentBasis,
       confirmedBy: schema.users.email,
-      confirmedAt: consentConfirmedAt,
+      confirmedAt: schema.media.consentConfirmedAt,
       updatedAt: schema.media.updatedAt,
       deletedAt: schema.media.deletedAt,
       reason: schema.media.deletionReason,
     })
     .from(schema.eventPhotos)
     .innerJoin(schema.media, eq(schema.media.id, schema.eventPhotos.mediaId))
-    .leftJoin(schema.users, eq(schema.users.id, consentConfirmedBy))
+    .leftJoin(schema.users, eq(schema.users.id, schema.media.consentConfirmedBy))
     .where(eq(schema.eventPhotos.eventId, eventId))
     .orderBy(asc(schema.eventPhotos.position));
   const rows = await (lock ? query.for('update', { of: schema.media }) : query);
@@ -250,22 +268,25 @@ async function lastRebuild(db: Db): Promise<number | null> {
  *
  * An estimate, because nothing records that a build finished. A rebuild asked for in the
  * `RECENT_CALL_MS` before the change carries it: that build has not read the database yet, which is
- * why the limiter skips a second one. After a refused hook call the time is not known, and then
- * only a change old enough for a nightly rebuild counts as shown.
+ * why the limiter skips a second one. Only the last call is known, so a change that a nightly
+ * rebuild has already carried stays `yes` while a later one builds. After a refused hook call the
+ * time is not known, and then only such an old change counts as shown.
  */
 function onSite(changedAt: Date, askedAt: number | null, now: Date): 'no' | 'building' | 'yes' {
   const changed = changedAt.getTime();
-  if (askedAt === null) return now.getTime() - changed > NIGHTLY_MS ? 'yes' : 'no';
+  const nightlySince = now.getTime() - changed > NIGHTLY_MS;
+  if (askedAt === null) return nightlySince ? 'yes' : 'no';
   if (changed > askedAt + RECENT_CALL_MS) return 'no';
-  return now.getTime() - askedAt < BUILD_MS ? 'building' : 'yes';
+  return nightlySince || now.getTime() - askedAt >= BUILD_MS ? 'yes' : 'building';
 }
 
-function present(
+async function present(
   event: EventRef,
   rows: PhotoRow[],
   askedAt: number | null,
   now = new Date(),
-): EventPhotos {
+): Promise<EventPhotos> {
+  const previews = await previewsOf(rows, now);
   const photos = rows.filter((row) => !isRemoved(row));
   const removed = rows
     .filter((row) => isRemoved(row) && canStillRestore(row, now))
@@ -280,13 +301,13 @@ function present(
         alt: row.alt,
         width: row.width,
         height: row.height,
-        previewUrl: previewOf(row.path),
+        previewUrl: previews.of(row.id),
         state: !published ? 'staged' : live ? 'live' : 'waiting',
         consent: published
           ? {
               basis: row.consentBasis!,
               confirmedBy: row.confirmedBy,
-              confirmedAt: row.confirmedAt && new Date(row.confirmedAt).toISOString(),
+              confirmedAt: row.confirmedAt?.toISOString() ?? null,
             }
           : null,
         changedAt: row.updatedAt.toISOString(),
@@ -297,7 +318,7 @@ function present(
       alt: row.alt,
       width: row.width,
       height: row.height,
-      previewUrl: previewOf(row.path),
+      previewUrl: previews.of(row.id),
       removedAt: removedAt(row).toISOString(),
       removedBy: row.removedBy,
       reason: row.reason,
@@ -307,8 +328,12 @@ function present(
       stillPublic: needsRebuild(event, row, askedAt, now),
     })),
     unpublishedChanges: rows.some((row) => needsRebuild(event, row, askedAt, now)),
-    uploads: { ready: false, types: ['image/jpeg', 'image/webp'], maxBytes: 4 * 1024 * 1024 },
-    previewsExpireAt: null,
+    uploads: {
+      ready: photoStore() !== null,
+      types: Object.keys(UPLOAD_TYPES),
+      maxBytes: MAX_UPLOAD_BYTES,
+    },
+    previewsExpireAt: previews.expiresAt?.toISOString() ?? null,
   };
 }
 
@@ -364,19 +389,17 @@ interface Write {
   event: EventRef;
   rows: PhotoRow[];
   askedAt: number | null;
-  /** False until migration 0023 has been applied. */
-  canPublish: boolean;
   now: Date;
 }
 
-async function save(
+export async function save(
   eventId: string,
   db: Db,
   write: (current: Write) => Promise<Rebuild>,
 ): Promise<EventPhotos> {
   const saved = await db.transaction(async (tx) => {
     const [locked] = await tx
-      .select({ canPublish: hasPhotoColumns })
+      .select({ id: schema.events.id })
       .from(schema.events)
       .where(eq(schema.events.id, eventId))
       .for('no key update');
@@ -387,7 +410,6 @@ async function save(
       event,
       rows: await photoRows(tx, eventId, true),
       askedAt: await lastRebuild(tx),
-      canPublish: locked.canPublish,
       now: new Date(),
     });
     return { event, rebuild, rows: await photoRows(tx, eventId) };
@@ -399,7 +421,7 @@ async function save(
     : null;
   const askedAt = await lastRebuild(db).catch(() => null);
   return {
-    ...present(saved.event, saved.rows, askedAt),
+    ...(await present(saved.event, saved.rows, askedAt)),
     website: outcome && { update: websiteUpdate(outcome), started: outcome.triggered },
   };
 }
@@ -415,7 +437,7 @@ type Entry = Pick<
   'action' | 'entityType' | 'entityId' | 'fromStatus' | 'toStatus' | 'before' | 'after' | 'note'
 >;
 
-const audit = (tx: Db, editor: Editor, entries: Entry[]) =>
+export const audit = (tx: Db, editor: Editor, entries: Entry[]) =>
   tx
     .insert(schema.auditLog)
     .values(entries.map((entry) => ({ ...entry, actorId: editor.id, actorEmail: editor.email })));
@@ -545,7 +567,7 @@ export async function publishPhotos(
       'Confirm that the people in these photos accepted the event terms, then publish.',
     );
   }
-  return save(eventId, db, async ({ tx, event, rows, askedAt, canPublish, now }) => {
+  return save(eventId, db, async ({ tx, event, rows, askedAt, now }) => {
     if (!photoIds.length) {
       if (rows.some((row) => needsRebuild(event, row, askedAt, now))) return 'normal';
       throw new PhotoError(409, 'nothing_to_publish', 'There is nothing to publish.');
@@ -563,23 +585,18 @@ export async function publishPhotos(
         undescribed,
       );
     }
-    if (!canPublish) {
-      throw new PhotoError(
-        503,
-        'not_ready',
-        'Publishing new photos is not switched on yet. Your photos and alt text are saved.',
-      );
-    }
-
     const ids = chosen.map((row) => row.id);
     await tx
       .update(schema.media)
-      .set({ status: 'published', consent: true, consentBasis: CONSENT_BASIS, updatedAt: now })
+      .set({
+        status: 'published',
+        consent: true,
+        consentBasis: CONSENT_BASIS,
+        consentConfirmedBy: editor.id,
+        consentConfirmedAt: now,
+        updatedAt: now,
+      })
       .where(inArray(schema.media.id, ids));
-    await tx
-      .update(consentRecord)
-      .set({ confirmedBy: editor.id, confirmedAt: now })
-      .where(inArray(consentRecord.id, ids));
     await audit(
       tx,
       editor,

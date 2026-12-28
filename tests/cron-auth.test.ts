@@ -70,4 +70,20 @@ describe('/api/health', () => {
     });
     expect(body.events).toHaveProperty('mode');
   });
+
+  it('says whether this deployment can reach the uploaded event photos', async () => {
+    vi.stubEnv('CRON_SECRET', 'cron-secret-for-tests');
+    ping.mockRejectedValue(new Error('connection refused'));
+    const reported = async () => {
+      const response = await call({ authorization: 'Bearer cron-secret-for-tests' });
+      return (await response.json()).configured.photoStorage;
+    };
+    vi.stubEnv('R2_ENDPOINT', '');
+    expect(await reported()).toBe(false);
+    vi.stubEnv('R2_ENDPOINT', 'https://account.r2.cloudflarestorage.com');
+    for (const name of ['BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY']) {
+      vi.stubEnv(`R2_MEDIA_${name}`, 'set');
+    }
+    expect(await reported()).toBe(true);
+  });
 });
